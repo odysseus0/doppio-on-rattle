@@ -1,12 +1,13 @@
 #!/bin/bash
+# Fetches Doppio and Rattle at the pinned commits into deps/, ports Rattle's x86 model to Lean 4.37,
+# and writes the generated Lean files. Needs git, elan, python3 and objdump. Then: lake build
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DOPPIO=519cff12133ef034313107a7b46c8822be52f905
 RATTLE=3237c1496bb7566637d2bacf51c67d8c984d4e56
-fetch() {
-  local url=$1 commit=$2 directory=$3
-  [ -e "$directory" ] && return
-  git init -q "$directory" && git -C "$directory" fetch -q --depth 1 "$url" "$commit" && git -C "$directory" checkout -q FETCH_HEAD
+fetch() { # url commit directory
+  [ -e "$3" ] && return
+  git init -q "$3" && git -C "$3" fetch -q --depth 1 "$1" "$2" && git -C "$3" checkout -q FETCH_HEAD
 }
 mkdir -p deps
 fetch https://github.com/leanprover/doppio "$DOPPIO" deps/doppio

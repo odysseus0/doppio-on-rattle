@@ -41,8 +41,6 @@ The proofs use only Lean's three standard axioms (`propext`, `Classical.choice`,
 
 ## Build
 
-Needs git, elan, python3 and objdump.
-
     bash harness/setup.sh   # fetches both projects at their pins, ports Rattle's model to Lean 4.37, writes the generated files
     lake build
 

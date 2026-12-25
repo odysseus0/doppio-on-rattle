@@ -5,8 +5,7 @@ D='Agree/'
 key=lambda b:int.from_bytes(b,'little')+(len(b)<<120)
 S=sorted({key(bytes.fromhex(l.split('\t')[1])) for l in open('.lake/instructions.tsv')})
 K,P=50,1000
-def tree(xs):
-    """The one (least key, tree text, proof text) that a list of them makes."""
+def tree(xs):   # xs: [(least key, tree text, proof text)]
     if len(xs)==1: return xs[0]
     m=len(xs)//2; a=tree(xs[:m]); b=tree(xs[m:])
     return a[0], f"(.node {b[0]:#x}\n {a[1]} {b[1]})", f"⟨{a[2]}, {b[2]}⟩"

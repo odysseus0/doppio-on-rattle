@@ -205,13 +205,13 @@ theorem sets (args : List (List UInt8)) (p0 : Proc) :
   usage := H.text_block (i := 409) rfl (by decide +kernel)
   verdict := H.text_block (i := 445) rfl (by decide +kernel)
 
-/-- **From the entry every run in this layout ends safely**, with the first instruction where this layout has it. -/
-theorem live {good : ByteArray → Prop} (h64 : System.Platform.numBits = 64)
-    (h : Strong.TwoStepG (fun a c => c = ACCEPT → good a.b) code ro) {args : List (List UInt8)} {p : Proc}
-    (hp : Entry f args p) :
-    @Live (host rest) f.image (Own p) (ArgByte args p) (Readable f args p) (Writable p)
-      ⟨fun name => fileArg (args.drop 1) = some name, good⟩
-      ⟨⟨p.m.data, (Start.code ++ rest).toExecutable.addrOf 0⟩, p.input⟩ := by
+/-- **The state in which Doppio's proof begins**, with the first instruction where this layout has it. -/
+theorem begins {args : List (List UInt8)} {p : Proc} (hp : Entry f args p) : ∃ Kc Kr himg,
+    @Code (host rest) code Kc ∧ @Code (host rest) ro Kr ∧
+    (∀ x : Nat, @V2.CodeSet (host rest) code Kc x → f.image x) ∧
+    (∀ x : Nat, @V2.ImageSet (host rest) code ro Kc Kr x → f.image x) ∧
+    (@textImage (host rest) code ro Kc Kr).holds himg ∧
+    StartState rest f.image himg args ⟨⟨p.m.data, (Start.code ++ rest).toExecutable.addrOf 0⟩, p.input⟩ := by
   obtain ⟨Kc, inside, codeSet⟩ := H.text
   obtain ⟨Kr, hKr⟩ := H.textRo
   have hmem : Λ.textRo ∈ [Λ.start, Λ.startRo, Λ.text, Λ.textRo] := by simp
@@ -220,18 +220,27 @@ theorem live {good : ByteArray → Prop} (h64 : System.Platform.numBits = 64)
     unfold textImage
     rw [@image_none (@instLabelsOfHost (host rest)) _ code 0 (List.all_eq_true.mp Λ.code_dirs), emp_sepConj]
     exact hKr.seg.image hKr.addr (textRo_fits Λ) (List.all_eq_true.mp Λ.ro_dirs) (@instLabelsOfHost (host rest))
-  refine @start_safe rest W f.image (Own p) (ArgByte args p) (Readable f args p) (Writable p)
-    p.m.data.dmem good (H.sets args p) H.shape.osEntries code ro Kc Kr inside hKr.isInfix
-    codeSet (fun x hx => H.imageSet hKr hx) h h64 (sectionHeap (Λ.textRo.section f))
-    (by rw [image]; exact sectionHeap_holds _ (textRo_fits Λ)) _ args ?_ (readingA_entry args p)
-  refine ⟨rfl, hp.df, hp.aligned, fun x hx => (hp.stack x hx).1, fun x hx => (hp.stack x hx).2, ?_,
-    fun x hx => sectionHeap_none _ (textRo_fits Λ) fun h => (hp.stack x hx).2 (image_of Λ hmem h.1 h.2),
-    hp.args, hp.input⟩
+  refine ⟨Kc, Kr, sectionHeap (Λ.textRo.section f), inside, hKr.isInfix, codeSet, fun x hx => H.imageSet hKr hx,
+    by rw [image]; exact sectionHeap_holds _ (textRo_fits Λ), rfl, hp.df, hp.aligned, fun x hx => (hp.stack x hx).1,
+    fun x hx => (hp.stack x hx).2, ?_, fun x hx => sectionHeap_none _ (textRo_fits Λ) fun h =>
+      (hp.stack x hx).2 (image_of Λ hmem h.1 h.2), hp.args, hp.input⟩
   refine sectionHeap_matches _ fun i hi => ?_
   have hi' : i < Λ.textRo.filesz := hi
   have h := hp.loaded Λ.textRo (by rw [Λ.loaded_eq]; exact hmem) i (by rw [Λ.memsz_eq _ hmem]; exact hi')
   rw [ite_eq_left hi'] at h
   exact h
+
+/-- **From the entry every run in this layout ends safely**, with the first instruction where this layout has it. -/
+theorem live {good : ByteArray → Prop} (h64 : System.Platform.numBits = 64)
+    (h : Strong.TwoStepG (fun a c => c = ACCEPT → good a.b) code ro) {args : List (List UInt8)} {p : Proc}
+    (hp : Entry f args p) :
+    @Live (host rest) f.image (Own p) (ArgByte args p) (Readable f args p) (Writable p)
+      ⟨fun name => fileArg (args.drop 1) = some name, good⟩
+      ⟨⟨p.m.data, (Start.code ++ rest).toExecutable.addrOf 0⟩, p.input⟩ := by
+  obtain ⟨Kc, Kr, himg, inside, insideRo, codeSet, imageSet, holds, start⟩ := H.begins hp
+  exact @start_safe rest W f.image (Own p) (ArgByte args p) (Readable f args p) (Writable p)
+    p.m.data.dmem good (H.sets args p) H.shape.osEntries code ro Kc Kr inside insideRo codeSet imageSet h h64 himg
+    holds _ args start (readingA_entry args p)
 
 end Home
 end Agree.Along

@@ -8,7 +8,8 @@ public import Agree.ProcessKernel
 # The invariant holds at the start
 
 `linked_start` shows that a process that Rattle's `Loaded` describes satisfies `Linked`. So the
-invariant is not empty. The registers, the memory relation and `Entry` are a separate matter.
+invariant is not empty. The registers, the memory relation and `Entry` are in
+`ProcessEntry.lean`.
 -/
 
 @[expose] public section

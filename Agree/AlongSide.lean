@@ -8,7 +8,7 @@ public import Agree.Reads
 
 `Agree/Reads.lean` fixes the conditions of a run of Doppio's binary (`side`). `binary_safe` gives the hypothesis `safe`
 of `doppio_carried` for them. What the system calls need (`Side.calls`) does not come from here: where a condition on
-them is wanted, `binary_safe_calls` takes it along the run.
+them is wanted, `binary_safe_calls` takes it along the run, and `Calls.lean` proves it for `CallFacts`.
 -/
 
 @[expose] public section
