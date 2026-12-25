@@ -35,9 +35,9 @@ the processor and of Linux.
     bash check.sh
 
 It fetches both projects at pinned commits, has Lean's kernel check every proof, prints the final statement with its
-assumptions and axioms, and compares the bytes in the theorem with Doppio's binary. It took 13 minutes on a
-Linux machine with 4 cores and 15 GB of memory, and needs `git`, `patch`, `python3` and
-[elan](https://github.com/leanprover/elan). Then read `Conditions`, `MayEnd` and `doppio_on_linux` in
+assumptions and axioms, and compares the bytes in the theorem with Doppio's binary. It took 5 minutes on a
+MacBook with an M4 Max, and takes about 15 on a Linux machine with 4 cores and 15 GB of memory. It needs `git`, `patch`,
+`python3` and [elan](https://github.com/leanprover/elan). Then read `Conditions`, `MayEnd` and `doppio_on_linux` in
 [Agree/Final.lean](Agree/Final.lean), about 60 lines.
 
 ## What is assumed
@@ -45,7 +45,7 @@ Linux machine with 4 cores and 15 GB of memory, and needs `git`, `patch`, `pytho
 - **Doppio's own theorems, and a check of ours of the form of its text** (`DoppioProved`). `check.sh` takes them as a
   hypothesis, because Doppio's proof has more than 10,000 files. So Kraken and Doppio's contract still appear in that
   statement. `lake build Agree.Along.Binary` puts the proof itself in their place (`doppio_on_linux_proved`), and then
-  they do not. That build needs about 22 GB of memory and several processor hours.
+  they do not. That build took 50 minutes and 29 GB of memory on a MacBook, and ends with the same three axioms.
 - **The launch** (`Conditions`): standard output and error are open, a seccomp filter lets the six calls pass, and 8
   bytes below the first stack pointer are mapped (true with a stack limit of 8 MiB and up to 15,000 arguments and
   environment strings). Two more conditions, `cmov` and `loose`, leave out no real launch.
@@ -79,6 +79,19 @@ that was changed in Rattle: the Lean version, one renamed variable, two split re
 experiments. `Agree/CallsStart.lean` is written from Doppio's own proof by `harness/gen_calls.py`, and several
 `Agree/Process*` files adapt lemmas of Rattle's demo; both are under the Apache
 License 2.0 ([LICENSE](LICENSE)), as their headers say.
+
+### Two more checkers
+
+After `check.sh`, `harness/second_opinion.sh` writes the main theorems and all they rest on to one file with
+`leanexport` and gives it to Doppio itself and to con-leche. This needs Linux on x86-64.
+
+| Theorems | Export | Doppio | con-leche |
+|---|---|---|---|
+| `doppio_on_linux`, `reads`, `agrees_binary` and six more | 353 MB | accepted, 75 seconds | still running |
+| `doppio_on_linux_proved`, with Doppio's own proof | 8.9 GB | not run, for lack of a large Linux machine | accepted, 5 minutes and 34 GB on the MacBook |
+
+For the second row, build `Agree.Along.Binary` first and run
+`MODULE=Agree.Along.Binary harness/second_opinion.sh doppio_on_linux_proved`.
 
 ### Doppio on Rattle's executable model
 

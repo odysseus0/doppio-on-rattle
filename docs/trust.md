@@ -5,7 +5,8 @@ Doppio's README has a table of what one trusts when Doppio says yes. This page g
 statement rests on, so what a reader has to read or trust; proofs are not counted.
 
 `check.sh` checks `doppio_on_linux`, which takes Doppio's theorems as a hypothesis (`DoppioProved`). Kraken and the
-contract are still in that statement. They are gone when Doppio's proof is put in (`lake build Agree.Along.Binary`).
+contract are still in that statement. They are gone when Doppio's proof is put in
+(`lake build Agree.Along.Binary`, 50 minutes on a MacBook).
 
 | | Doppio's theorem | The theorem here |
 |---|---|---|
@@ -17,7 +18,7 @@ contract are still in that statement. They are gone when Doppio's proof is put i
 | `read` gives the bytes of your file | no Lean statement | the same. The theorem speaks of the bytes in the replies to `read` |
 | The file is the file of the theorem | its SHA-256 is in the statement | `check.sh` compares all bytes |
 | What "accepted" and "has a model" mean | con-leche's definitions | the same |
-| A set theory with universes exists; Lean's kernel and three axioms; Lean is a 64-bit program | yes | the same |
+| A set theory with universes exists; Lean's kernel and three axioms; Lean is a 64-bit program | yes | the same. As for Doppio's proof, con-leche accepts this one too |
 
 The two theorems are not independent. In a launch that meets `Conditions`, the proof shows that every run of this
 binary in Rattle's model, unless a signal ends it, is a run of Doppio's model (Kraken, its decoder, the contract,

@@ -26,9 +26,16 @@ def windows : List Window := [
   ⟨0x2001fbb2, 0x2001fbb8, 0x2001fbbe, 0x2001fbc0, 0x2001fbc6, 0x2001fbc8, 0x2001fbcb⟩,
   ⟨0x2001fc2c, 0x2001fc32, 0x2001fc34, 0x2001fc36, 0x2001fc38, 0x2001fc3a, 0x2001fc3d⟩]
 
+/-- The bitmap for the offset `o` of `.hand.text`, and the offset of its first bit. -/
+def half (o : Nat) : Nat × Nat := bif Nat.blt o middle then (startsLow, 0) else (startsHigh, middle)
+
+/-- An instruction starts at the offset `o` of `.hand.text`, and it is none of the 24 of the four guards. -/
+def starts1 (o : Nat) : Bool :=
+  bif Nat.blt o middle then Nat.testBit startsLow o else Nat.testBit startsHigh (Nat.sub o middle)
+
 /-- An instruction of the binary starts here, and it is none of the 24 of the four guards. -/
 def startN (a : Nat) : Bool :=
-  bif Nat.ble 0x20000000 a then Nat.blt a 0x2003db2e && Nat.testBit starts1 (a - 0x20000000)
+  bif Nat.ble 0x20000000 a then Nat.blt a 0x2003db2e && starts1 (Nat.sub a 0x20000000)
   else Nat.ble 0x401000 a && (Nat.blt a 0x40137a && Nat.testBit starts0 (a - 0x401000))
 
 /-- **The addresses at which a transfer of control may arrive**: an instruction of the binary starts there, and it is
@@ -83,9 +90,9 @@ def sweep (addr stop : Nat) : Nat → Nat → Nat → Nat → Bool
         force (Nat.shiftRight N (Nat.mul 8 n)) fun N' => force (Nat.shiftRight T n) fun T' =>
           sweep addr stop fuel N' T' o')
 
-/-- The sweep of the offsets from `o` to `stop`. -/
-def part (s : Section) (bits o stop : Nat) : Bool :=
+/-- The sweep of the offsets from `o` to `stop`. The first bit of `bits` is for the offset `base`. -/
+def part (s : Section) (bits base o stop : Nat) : Bool :=
   Nat.ble (s.offset + stop + 15) s.file.size &&
-  sweep s.addr stop (Nat.sub stop o + 1) (s.window o (Nat.sub (Nat.add stop 15) o)) (Nat.shiftRight bits o) o
+  sweep s.addr stop (Nat.sub stop o + 1) (s.window o (Nat.sub (Nat.add stop 15) o)) (Nat.shiftRight bits (Nat.sub o base)) o
 
 end Bsrl

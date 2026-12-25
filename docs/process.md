@@ -1,10 +1,10 @@
 # Doppio's guarantee on Rattle's model of Linux
 
 **Proved** (`Agree/Final.lean`, `doppio_on_linux`), with Doppio's theorems as a hypothesis (`DoppioProved`;
-`Agree/Along/Binary.lean` puts Doppio's proof in). Take the process that Rattle's model of `execve` makes from
-Doppio's binary. Every state it can reach is modelled. It ends only by `exit_group`, or by SIGPIPE or SIGXFSZ right
-after a reply that brought the signal. If the status is 0, exactly one `openat` succeeded, and the bytes that `read`
-delivered on its descriptor were accepted and have a model. If system calls answer, it does end.
+`Agree/Along/Binary.lean` puts Doppio's proof in, and has been built). Take the process that Rattle's model of
+`execve` makes from Doppio's binary. Every state it can reach is modelled. It ends only by `exit_group`, or by SIGPIPE
+or SIGXFSZ right after a reply that brought the signal. If the status is 0, exactly one `openat` succeeded, and the
+bytes that `read` delivered on its descriptor were accepted and have a model. If system calls answer, it does end.
 
 ## How it works
 

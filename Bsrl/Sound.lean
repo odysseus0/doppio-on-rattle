@@ -71,13 +71,35 @@ theorem sweep_sound {s : Section} (hw : s.file.WF) {o stop bits : Nat} (h : s.of
         rw [show 8 * (x + n - o) = 8 * (x - o) + 8 * n by omega, Nat.shiftRight_add, Nat.shiftRight_add bits]
         exact hrest
 
-theorem part_sound {s : Section} (hw : s.file.WF) {bits o stop : Nat} (h : part s bits o stop = true) {y : Nat}
-    (hoy : o ≤ y) (hys : y < stop) (hb : bits.testBit y = true) :
+theorem part_sound {s : Section} (hw : s.file.WF) {bits base o stop : Nat} (h : part s bits base o stop = true)
+    {y : Nat} (hbo : base ≤ o) (hoy : o ≤ y) (hys : y < stop) (hb : bits.testBit (y - base) = true) :
     ∃ d n, decode (s.bytes y 15) = some (d, n) ∧ y + n ≤ stop ∧ okAt d (s.addr + (y + n)) = true := by
   simp only [part, Bool.and_eq_true] at h
-  refine sweep_sound hw (o := o) (Nat.le_of_ble_eq_true h.1) (stop.sub o + 1) o (Nat.le_refl _) (by omega) ?_ y hoy hys hb
-  rw [Nat.sub_self, Nat.mul_zero, Nat.shiftRight_zero]
+  refine sweep_sound hw (o := o) (bits := bits <<< base) (Nat.le_of_ble_eq_true h.1) (stop.sub o + 1) o (Nat.le_refl _)
+    (by omega) ?_ y hoy hys (by rw [Nat.testBit_shiftLeft, hb, decide_eq_true (by omega)]; rfl)
+  have same : (bits <<< base) >>> o = bits >>> (o - base) := by
+    conv => lhs; rw [show o = base + (o - base) by omega, Nat.shiftRight_add, Nat.shiftLeft_shiftRight]
+  rw [Nat.sub_self, Nat.mul_zero, Nat.shiftRight_zero, same]
   exact h.2
+
+/-- In a part, one of the two bitmaps says where instructions start. -/
+theorem half_of_starts {a b y : Nat} (one : b ≤ middle ∨ middle ≤ a) (low : a ≤ y) (high : y < b)
+    (h : starts1 y = true) : (half a).2 ≤ a ∧ (half a).1.testBit (y - (half a).2) = true := by
+  unfold starts1 at h
+  unfold half
+  generalize startsLow = l at h ⊢
+  generalize startsHigh = r at h ⊢
+  rcases one with le | le
+  · have ha : Nat.blt a middle = true := by rw [Nat.blt_eq]; omega
+    have hy : Nat.blt y middle = true := by rw [Nat.blt_eq]; omega
+    rw [hy, Bool.cond_true] at h
+    rw [ha, Bool.cond_true]
+    exact ⟨Nat.zero_le _, h⟩
+  · have ha : Nat.blt a middle = false := Bool.eq_false_iff.2 fun lt => by rw [Nat.blt_eq] at lt; omega
+    have hy : Nat.blt y middle = false := Bool.eq_false_iff.2 fun lt => by rw [Nat.blt_eq] at lt; omega
+    rw [hy, Bool.cond_false] at h
+    rw [ha, Bool.cond_false]
+    exact ⟨le, h⟩
 
 /-- Cuts from `a` on: an offset between the first and the last lies in one of the parts. -/
 theorem in_part : ∀ (l : List Nat) (a y : Nat), a ≤ y → y < (a :: l).getLast (by simp) →
@@ -125,7 +147,9 @@ theorem fetch_ok {pc : Int64} (h : startN pc.toBitVec.toNat = true) :
         simp; omega
     · obtain ⟨g, hg, h1, h2⟩ := in_part cuts.tail 0 (pc.toBitVec.toNat - 0x20000000) (Nat.zero_le _)
         (by rw [show (0 :: cuts.tail).getLast (by simp) = 252718 by decide]; omega)
-      obtain ⟨d, n, e1, e2, e3⟩ := part_sound (s := text) binary_wf (parts g hg) h1 h2 h.2
+      have one : ∀ g ∈ cuts.zip cuts.tail, g.2 ≤ middle ∨ middle ≤ g.1 := by decide
+      have ⟨base, bit⟩ := half_of_starts (one g hg) h1 h2 h.2
+      obtain ⟨d, n, e1, e2, e3⟩ := part_sound (s := text) binary_wf (parts g hg) base h1 h2 bit
       have hg2 : g.2 ≤ 252718 := by
         have : ∀ g ∈ cuts.zip cuts.tail, g.2 ≤ 252718 := by decide
         exact this g hg
@@ -138,6 +162,7 @@ theorem fetch_ok {pc : Int64} (h : startN pc.toBitVec.toNat = true) :
     · rw [code_eq, List.find?_cons_of_pos]
       show (decide (0x401000 ≤ pc.toBitVec.toNat) && decide (pc.toBitVec.toNat < 0x401000 + 890)) = true
       simp; omega
-    · exact part_sound (s := startText) binary_wf start_part (Nat.zero_le _) (by omega) h.2.2
+    · exact part_sound (s := startText) binary_wf start_part (Nat.le_refl _) (Nat.zero_le _) (by omega)
+        (by rw [Nat.sub_zero]; exact h.2.2)
 
 end Bsrl
