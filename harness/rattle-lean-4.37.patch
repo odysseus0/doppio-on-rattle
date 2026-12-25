@@ -1,0 +1,60 @@
+--- a/lean-toolchain	2026-12-25 01:06:57.569527123 +0000
++++ b/lean-toolchain	2026-12-25 01:19:21.987244480 +0000
+@@ -1 +1 @@
+-leanprover/lean4:v4.33.1
++leanprover/lean4:v4.37.0
+--- a/x86/lean/lean-toolchain	2026-12-25 01:06:57.757137527 +0000
++++ b/x86/lean/lean-toolchain	2026-12-25 01:19:21.995244480 +0000
+@@ -1 +1 @@
+-leanprover/lean4:v4.33.1
++leanprover/lean4:v4.37.0
+--- a/x86-demo/X86Demo/Proofs/Instructions.lean	2026-12-25 01:06:57.588626064 +0000
++++ b/x86-demo/X86Demo/Proofs/Instructions.lean	2026-12-25 01:20:55.923900369 +0000
+@@ -164,7 +164,7 @@
+     apply List.ext_getElem <;> simp [Loc.place, Bits.toBytes, eight]
+   have places : (loc.place v).loc = _ := (loc.place_loc v).trans here
+   rw [AddressSpace.store, length_toBytes, ← size, ← here, ← zip] at k
+-  rw [Physical.store, Physical.split, whole]
++  rw [Physical.store, Physical.split]; dsimp only; rw [whole]
+   exact ⟨(places ▸ permits_loc :), (places ▸ held.writes :), k⟩
+ 
+ theorem Runs.loadSlot {Q} (o : Ordinary s.config r)
+@@ -172,7 +172,7 @@
+     s.Runs (Sem.locate .ss sp 8 .read) r x fun loc r y => s.Runs (Sem.load 64 loc) r y Q := by
+   refine .slot o plain restarts held rfl aligned low fun loc here eight whole => ?_
+   refine .bind (.done rfl (.lift ?_))
+-  rw [Physical.load, Physical.split, whole]
++  rw [Physical.load, Physical.split]; dsimp only; rw [whole]
+   refine ⟨trivial, .inl ⟨here ▸ permits_loc, fun seen same => ?_⟩⟩
+   have value : v = 0#64 ||| Bits.zext 64 (seen.read (8 * loc.length) loc) <<< 0 := by
+     rw [Contents.read, eight, here, held.seen same, ofBytes_toBytes]
+--- a/x86-demo/lean-toolchain	2026-12-25 01:06:57.588626064 +0000
++++ b/x86-demo/lean-toolchain	2026-12-25 01:19:21.987244480 +0000
+@@ -1 +1 @@
+-leanprover/lean4:v4.33.1
++leanprover/lean4:v4.37.0
+--- a/x86-run/lean-toolchain	2026-12-25 01:06:57.599223022 +0000
++++ b/x86-run/lean-toolchain	2026-12-25 01:19:21.991244480 +0000
+@@ -1 +1 @@
+-leanprover/lean4:v4.33.1
++leanprover/lean4:v4.37.0
+--- a/x86-user/lean/X86User/Linux/External/Special.lean	2026-12-25 01:06:57.626803532 +0000
++++ b/x86-user/lean/X86User/Linux/External/Special.lean	2026-12-25 01:20:19.809693843 +0000
+@@ -68,9 +68,9 @@
+ /-- If no kind is `given`, the model first asks for it, with a third argument of 1. Going on with a
+ function of the vDSO after joining a time namespace is undefined. Only the sole user of an address
+ space can join one. -/
+-def setns (i : Nat) (fd given : U64) : M U64 := do
+-  let kinds ← (if given == 0#64 then external i .setns [fd, given, 1#64] else pure given)
+-  let result ← unshare kinds (external i .setns [fd, given, 0#64])
++def setns (i : Nat) (fd kindsGiven : U64) : M U64 := do
++  let kinds ← (if kindsGiven == 0#64 then external i .setns [fd, kindsGiven, 1#64] else pure kindsGiven)
++  let result ← unshare kinds (external i .setns [fd, kindsGiven, 0#64])
+   when (has kinds CLONE_NEWTIME) (modifyState fun x =>
+     { x with interruptedVdso := if x.mmUsers.length == 1 then [] else x.interruptedVdso })
+   pure result
+--- a/x86-user/lean/lean-toolchain	2026-12-25 01:06:57.634116897 +0000
++++ b/x86-user/lean/lean-toolchain	2026-12-25 01:19:21.991244480 +0000
+@@ -1 +1 @@
+-leanprover/lean4:v4.33.1
++leanprover/lean4:v4.37.0

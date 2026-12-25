@@ -1,0 +1,36 @@
+name = "agree"
+defaultTargets = ["Agree", "Bsrl"]
+
+[[require]]
+name = "Kraken"
+path = "deps/doppio/.lake/packages/Kraken"
+
+[[require]]
+name = "con-leche"
+path = "deps/doppio/.lake/packages/con-leche"
+
+[[require]]
+name = "doppio"
+path = "deps/doppio"
+
+[[require]]
+name = "x86"
+path = "deps/rattle-x86/x86/lean"
+
+[[require]]
+name = "x86-user"
+path = "deps/rattle-x86/x86-user/lean"
+
+[[require]]
+name = "x86-demo"
+path = "deps/rattle-x86/x86-demo"
+
+[[lean_lib]]
+name = "Agree"
+leanOptions = { autoImplicit = false }
+moreLeanArgs = ["-Dlinter.all=false"]
+
+[[lean_lib]]
+name = "Bsrl"
+leanOptions = { autoImplicit = false }
+moreLeanArgs = ["-Dlinter.all=false"]

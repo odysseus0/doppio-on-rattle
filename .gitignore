@@ -1,0 +1,9 @@
+.lake/
+deps/
+# Written by harness/setup.sh from Doppio's binary.
+Agree/DecodeStrings*.lean
+Agree/DecodeText*.lean
+Agree/DecodeTable.lean
+Agree/DecodeBinary.lean
+Bsrl/Data.lean
+Bsrl/Parts.lean
