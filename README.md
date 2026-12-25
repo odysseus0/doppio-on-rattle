@@ -14,9 +14,11 @@ allows too, and carries Doppio's guarantee over to Rattle's model. Work in progr
 |---|---|
 | Each instruction family Doppio uses: every outcome in Rattle's model is one that Kraken's allows (`Covers`, `CoversWhen`) | `Agree/Instructions`, `Arithmetic`, `Shifts`, `Moves`, `Scan`, `Products`, `Stack`, `Branch` |
 | Rattle's decoder reads each of the 62,626 instructions of `checker/bin/doppio` as Doppio's decoder does, on a processor with CMOV (`text_agrees`, `startText_agrees`) | `Agree/Decode*` |
+| The two together: at every instruction of the binary, whatever Rattle's model does, Kraken's allows (`reads`). Two conditions depend on the run: a 32-bit `bsr` has a nonzero source, a `ret` goes to an address below 2^47 | `Agree/All`, `Accept*`, `Reads` |
+| Those two conditions hold in every run of the binary, and control is always at an instruction start (`binary_safe`). This takes the statement of Doppio's internal theorem `TwoStepOwnVersion37` as a hypothesis | `Agree/Along*`, `Bsrl/` |
 | The models differ on `bsr` with a zero source, 32-bit (`bsr_differs`) | `Agree/Scan` |
-| Doppio's four `bsrl` never see zero, in every run of the binary in which each `ret` returns to an address after a `call` (`bsrl_source_ne_zero`) | `Bsrl/` |
-| Doppio's two theorems imply the same guarantee for a process in Rattle's model of Linux, given the conditions listed in [docs/process.md](docs/process.md) (`doppio_carried`) | `Agree/Process*` |
+| Doppio's two theorems imply the same guarantee for a process in Rattle's model of Linux, given the conditions listed in [docs/process.md](docs/process.md) (`doppio_carried`) | `Agree/ProcessDoppio` |
+| The invariant of the Linux process, which holds at its start, and the calls `write` and `madvise` ([docs/kernel.md](docs/kernel.md)) | `Agree/ProcessKernel*`, `ProcessWrite`, `ProcessMadvise` |
 
 The proofs use only Lean's three standard axioms (`propext`, `Classical.choice`, `Quot.sound`).
 
@@ -32,6 +34,8 @@ The proofs use only Lean's three standard axioms (`propext`, `Classical.choice`,
 ## Not proved
 
 - The conditions of `doppio_carried`, listed in [docs/process.md](docs/process.md).
+- `Agree/Along/Binary.lean` puts Doppio's own proof in the place of the hypothesis of `binary_safe`. It has not been
+  compiled, since it needs Doppio's whole proof. It is not part of `lake build`.
 - Doppio's own proof was not rechecked here. Its full build needs more memory than the 15 GB machine used; the
   hash of the binary and the build of the statement were checked.
 

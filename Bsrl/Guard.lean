@@ -1,4 +1,6 @@
-import Bsrl.Flow
+module
+
+public import Bsrl.Flow
 
 /-!
 # The four guards: `andl $0x80808080, %edx; je; testb %al, %al; je; bswapl %edx; bsrl %edx, %ecx`
@@ -7,6 +9,7 @@ import Bsrl.Flow
 open Kraken.X64 Doppio Doppio.Bytes
 open ConLecheX86.Start (Proc)
 
+@[expose] public section
 namespace Bsrl
 
 /-- The source of the `bsrl`. -/

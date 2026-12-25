@@ -13,7 +13,7 @@ This file joins the two headline theorems about Doppio's binary, `Safety` and `S
 `carried`. What is not proved yet is a hypothesis of `doppio_carried`:
 
 * `Reads`: at each address, Rattle's decoder reads the instruction that Doppio's decoder reads, and
-  the two models agree on it;
+  the two models agree on it. `Agree/Reads` proves this for Doppio's binary;
 * `Answers`: each answer of Rattle's Linux to a system call is one that Doppio's contract admits.
 -/
 
@@ -136,21 +136,25 @@ theorem exits_stuck {status : Nat} {P : Proc → Prop} (h : Exits f p status) :
 
 /-! ## Doppio's process as a model -/
 
-/-- What an instruction needs besides what `step` asks: a shift of memory is not by zero, and
-`fits`, which other files ask for `bsr` and `ret`. `starts` are the addresses at which the run
-fetches: the decoders need not agree in the middle of an instruction. -/
+/-- What an instruction needs besides what `step` asks: `fits`, which other files ask for `bsr` and
+`ret`. `starts` are the addresses at which the run
+fetches: the decoders need not agree in the middle of an instruction. `calls` is what a system call
+needs besides Doppio's contract (`CallFacts` in `ProcessKernel.lean`). -/
 structure Side where
   starts : Int64 → Prop
   fits : ∀ {w : Width}, Std.Rco Int64 → Operation w → MachineData → Prop
   /-- It does not depend on the status flags. -/
   again : ∀ {w p k} {op : Operation w} {status : StatusFlags}, fits p op k →
     fits p op { k with status }
+  calls : OsCall → MachineData → Prop := fun _ _ => True
 
 def Side.Meets (side : Side) (f : Doppio.File) (p : Proc) : Prop :=
   letI := noLabels
-  side.starts p.m.pc ∧ ∀ {w : Width} {op : Operation w} {next : Int64},
+  side.starts p.m.pc ∧ (∀ {w : Width} {op : Operation w} {next : Int64},
     f.fetch p.m.pc = some (.instr (.regular .W64 w op), next) →
-    side.fits ⟨p.m.pc, next⟩ op p.m.data ∧ Shifts ⟨p.m.pc, next⟩ p.m.data op
+    side.fits ⟨p.m.pc, next⟩ op p.m.data) ∧
+  ∀ {next : Int64} {c : OsCall}, f.fetch p.m.pc = some (.syscall, next) →
+    p.m.data.regs.rax.toNat = sysNumber c → side.calls c p.m.data
 
 /-- Doppio's process, every access checked. -/
 def doppio (f : Doppio.File) (args : List (List UInt8)) (p0 : Proc) (side : Side) : Model Proc where
@@ -298,7 +302,7 @@ def Answers (A : Around ω) (f : Doppio.File) (args : List (List UInt8)) (p0 : P
     (c : OsCall) : Prop :=
   ∀ (p : Proc) (u : UserRegs) (v : View interface State) (next : Int64) (mid : Proc → Prop),
     f.fetch p.m.pc = some (.syscall, next) → p.m.data.regs.rax.toNat = sysNumber c →
-    kernelTouch f args p0 c p.m.data →
+    kernelTouch f args p0 c p.m.data → side.calls c p.m.data →
     kernel f.image c p.m.data p.input (fun answer memory input =>
       ∀ (rcx r11 : UInt64) (flags : StatusFlags) (vectors : Kraken.X64.RegZmms),
         mid ⟨⟨{ regs := { p.m.data.regs with rax := UInt64.ofBitVec answer, rcx := rcx, r11 := r11 },
@@ -325,13 +329,13 @@ theorem madvise_unmapped {t : MachineData} {input : Option ConLecheX86.Start.Inp
 
 /-- `exit_group` never comes back, in either model. What it does is in `exits_accepted`. -/
 theorem answers_exit {A : Around ω} : Answers A f args p0 side .exit :=
-  fun _ _ _ _ _ _ _ _ impossible => impossible.elim
+  fun _ _ _ _ _ _ _ _ _ impossible => impossible.elim
 
 theorem doppio_moves {A : Around ω} (reads : Reads f side A.code A.subset A.config)
     (answers : ∀ c, Answers A f args p0 side c) {p : Proc} {mid : Proc → Prop} {u : UserRegs}
     {v : View interface State} (step : (doppio f args p0 side).step p mid)
     (here : Here (A.setup f args p0 side) p u v) : Moves (A.setup f args p0 side) p mid u v := by
-  have ⟨safe, start, meets⟩ := step
+  have ⟨safe, start, meets, calls⟩ := step
   have back := fun d next e => here.fetches (S := A.setup f args p0 side) reads rfl start (d := d) (next := next) e
   unfold stepSafe at safe
   cases e : f.fetch p.m.pc with
@@ -346,7 +350,7 @@ theorem doppio_moves {A : Around ω} (reads : Reads f side A.code A.subset A.con
       have : i = .far .syscall := means
       subst this
       exact .call fetches fun w rcx r11 plain entry =>
-        answers c p u v next mid e number (touch c number) k here w rcx r11 plain entry
+        answers c p u v next mid e number (touch c number) (calls e number) k here w rcx r11 plain entry
     | jcc cc distance =>
       simp only [e] at safe
       have ⟨same, low⟩ := means
@@ -360,22 +364,22 @@ theorem doppio_moves {A : Around ω} (reads : Reads f side A.code A.subset A.con
         cases size with
         | W64 =>
           letI := noLabels
-          have ⟨fits, shifts⟩ := meets e
+          have fits := meets e
           have covers : CoversWhen (side.fits ⟨p.m.pc, next⟩ op) ⟨p.m.pc, next⟩ op i := means
           have run : V2.AllP (Readable f args p0) (Writable p0) (fun _ => True)
               (fun m => mid ⟨m, p.input⟩) (outcomes op ⟨p.m.pc, next⟩ p.m.data) := safe.2
           refine .instruction fetches (covers.lands fits (allows_of_allP run)) ?_ ?_
           · exact fun _ _ left => left.df
           · intro status left
-            refine ⟨?_, start, fun {w' op' next'} e' => ?_⟩
+            refine ⟨?_, start, fun {w' op' next'} e' => ?_, fun e' => ?_⟩
             · show stepSafe f args p0 ⟨⟨{ p.m.data with status }, p.m.pc⟩, p.input⟩ mid
               unfold stepSafe
               simp only [e]
               refine ⟨trivial, ?_⟩
-              have same := outcomes_again (k := p.m.data) (p := ⟨p.m.pc, next⟩) left shifts
+              have same := outcomes_again (k := p.m.data) (p := ⟨p.m.pc, next⟩) left
               exact cast (congrArg (V2.AllP _ _ _ _) same.symm) run
-            · have ⟨fits, shifts⟩ := meets e'
-              exact ⟨side.again fits, by cases op' <;> exact shifts⟩
+            · exact side.again (meets e')
+            · exact absurd (e.symm.trans e') nofun
         | _ => exact False.elim means
 
 /-- **`exit_group`**: the model of the process stops at it, and Rattle's Linux ends the process with

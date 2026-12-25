@@ -54,16 +54,23 @@ theorem scan_writes {n : Nat} {v : Bits n} {old : Flags} {u : ChipResult} :
       exact runs_undefine (r := { r with flags := _ }) fun f df same => keep df (same .zf (by simp))
 
 theorem runs_index {z : Size} {g : Gpr} {v : Bits z.bits} {Q : Unit → Regs → InstrState → Prop}
-    (zero : v.toNat = 0 → z ≠ .b32 ∧ Q () r x)
+    (zero : v.toNat = 0 →
+      (z = .b32 → (s.config.cfg.profile .zeroScanClearsUpperHalf).admits true = false) ∧ Q () r x)
     (K : v.toNat ≠ 0 → s.Runs (writeGpr z g (Bits.ofNat z.bits (Nat.log2 v.toNat))) r x Q) :
     s.Runs (writeIndex .high z g v) r x Q := by
   refine .bind (.done rfl ?_)
   dsimp only
   split
   · rename_i e
-    obtain ⟨other, K⟩ := zero (eq_of_beq e)
-    rw [show (z == .b32) = false from beq_false_of_ne other]
-    exact .done rfl K
+    obtain ⟨never, stay⟩ := zero (eq_of_beq e)
+    by_cases b32 : z = .b32
+    · subst b32
+      refine .bind ⟨trivial, fun b ok => ?_⟩
+      cases b with
+      | true => rw [never rfl] at ok; cases ok
+      | false => exact .done rfl stay
+    · rw [show (z == .b32) = false from beq_false_of_ne b32]
+      exact .done rfl stay
   · rename_i e
     exact K fun h => e (beq_iff_eq.2 h)
 
@@ -80,11 +87,40 @@ theorem log2_clz {n : Nat} {v : BitVec n} (nonzero : v ≠ 0) (small : n < 2 ^ n
     Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
 
 
-/-- The source is not zero, or all 64 bits of the destination are written. -/
+/-- The source is not zero, or all 64 bits of the destination are written. It is `False` for a 32-bit
+source in memory, whatever that memory holds: `covers_bsr` leaves this form out, and Doppio's binary does
+not have it. `covers_bsr_on` includes it. -/
 def Scans (k : MachineData) : {w : Width} → RegOrMem w → Prop
   | .W32, .reg g => k.regs.get g ≠ 0
   | .W32, .mem _ => False
   | _, _ => True
+
+/-- No 32-bit scan of zero clears the upper half of its destination on these processors. -/
+def KeepsUpperHalf (h : UserConfig) : Prop :=
+  (h.cfg.profile .zeroScanClearsUpperHalf).admits true = false
+
+omit [Labels] in
+/-- It holds for each processor that Rattle's model lists by name. -/
+theorem keepsUpperHalf_of_measured {h : UserConfig} {family : Chip}
+    (e : h.cfg.Exact (.measured family)) : KeepsUpperHalf h := by
+  cases a : (h.cfg.profile .zeroScanClearsUpperHalf).admits true with
+  | false => exact a
+  | true =>
+    exfalso
+    obtain ⟨i, shows⟩ := e.least _ _ a
+    have fits := e.valid.fits i
+    simp only [CpuModel.fits, Bool.and_eq_true] at fits
+    have chip := fits.1.1
+    unfold CpuModel.profile Profile.seenOn at shows
+    cases v : (h.cfg.cpu i).vendor <;> rw [v] at shows chip <;> revert shows chip <;>
+      cases family <;> decide
+
+/-- As `Covers`, on processors that satisfy `on`. -/
+def CoversOn (on : UserConfig → Prop) (p : Std.Rco Int64) (op : Operation w) (i : Instr) : Prop :=
+  ∀ (s : WpEnv) (late : Flags → Prop) (W : BitVec 64 → Prop) (post) (k : MachineData) (r : Regs)
+    (x : InstrState), on s.config → At s late W p r x k r x → (∀ f, LeftBehind op r.flags f → late f) →
+    Allows W post (outcomes op p k) →
+    s.Runs i.dispatch r x fun _ r' y => Ends s W post r x r' y
 
 theorem bsr_status {v : w.type} {g : Kraken.X64.Reg w} {n : w.type}
     (a : ∀ status : StatusFlags, post ⟨{ (if v == 0 then k else k.setReg g n) with
@@ -94,26 +130,48 @@ theorem bsr_status {v : w.type} {g : Kraken.X64.Reg w} {n : w.type}
   cases zf
   exact a ⟨cf, pf, af, false, sf, of⟩
 
-theorem covers_bsr {g : Kraken.X64.Reg w} {o : RegOrMem w} {i : Instr} (t : bsrInstr p g o = some i)
-    (ok : Fine o) : CoversWhen (Scans · o) p (.bsr g o) i := by
-  intro s late W post k r x pre h _ a
+theorem At.bsr {late : Flags → Prop} (h : At s late W p r x k r x) {g : Kraken.X64.Reg w}
+    {o : RegOrMem w} {i : Instr} (t : bsrInstr p g o = some i) (ok : Fine o)
+    (safe : Scans k o ∨ KeepsUpperHalf s.config) (a : Allows W post (outcomes (.bsr g o) p k)) :
+    s.Runs i.dispatch r x fun _ r' y => Ends s W post r x r' y := by
   replace a : Allows W post (o.interp k p fun v k => .undefined fun (status : StatusFlags) =>
     .done ⟨{ (if v == 0 then k else k.setReg g (BitVec.ofNat w.bits (w.bits - 1) - v.clz)) with
       status := { status with zf := v == 0 } }, p.upper⟩) := a
-  unfold bsrInstr at t
-  split at t <;> cases t
-  · rename_i g o _
+  cases g with
+  | ah | bh | ch | dh => cases t
+  | low g w =>
+  cases w with
+  | W8 | W16 => cases t
+  | W32 =>
+    cases t
+    have rest {v : BitVec 32} {y} (h : At s late W p r x k r y)
+        (a : ∀ status : StatusFlags, post ⟨{ (if v == 0 then k else
+          k.setReg (.low g .W32) (BitVec.ofNat 32 31 - v.clz)) with
+            status := { status with zf := v == 0 } }, p.upper⟩)
+        (keeps : v = 0 → KeepsUpperHalf s.config) :
+        s.Runs (do writeIndex .high .b32 (gpr g) (v : Bits Size.b32.bits); setScanFlags .bsr v) r y
+          fun _ r' y => Ends s W post r x r' y := by
+      refine .bind (runs_index (z := .b32) (fun zero => ?_) fun pos => ?_)
+      · have none : v = 0 := BitVec.eq_of_toNat_eq zero
+        refine ⟨fun _ => keeps none, h.finish scan_writes fun t zf => ?_⟩
+        have all : (v == 0) = true := beq_iff_eq.2 none
+        have := bsr_status (g := .low g .W32) a t (zf.trans ((beq_iff_eq.2 zero).trans all.symm))
+        rwa [all] at this
+      · have some : v ≠ 0 := fun e => pos (by rw [e]; rfl)
+        refine h.writeReg (.low g .W32) (BitVec.ofNat 32 (Nat.log2 v.toNat)) fun r' h' => ?_
+        refine h'.finish scan_writes fun t zf => ?_
+        have none : (v == 0) = false := beq_false_of_ne some
+        have := bsr_status (g := .low g .W32) a t (zf.trans ((beq_false_of_ne pos).trans none.symm))
+        rwa [none, ← log2_clz some (by decide)] at this
     cases o with
-    | mem => cases pre
     | reg g' =>
-      refine .bind (.done rfl (.bind (h.readReg g' (.bind (runs_index (fun zero => ?_) fun pos => ?_)))))
-      · exact absurd (BitVec.eq_of_toNat_eq zero) pre
-      refine h.writeReg (.low g .W32) (BitVec.ofNat 32 (Nat.log2 (k.regs.get g').toNat)) fun r' h' => ?_
-      refine h'.finish scan_writes fun t zf => ?_
-      have none : (k.regs.get g' == 0) = false := beq_false_of_ne pre
-      have := bsr_status a t (zf.trans ((beq_false_of_ne pos).trans none.symm))
-      rwa [none, ← log2_clz pre (by decide)] at this
-  · rename_i g o _
+      exact .bind (.done rfl (.bind (h.readReg g' (rest h a fun zero =>
+        safe.resolve_left fun other => other zero))))
+    | mem e =>
+      refine .bind (.done rfl (.bind (h.read (o := .mem e) ok a fun v y h a => ?_)))
+      exact rest (v := v) h a fun _ => safe.resolve_left id
+  | W64 =>
+    cases t
     refine .bind (.done rfl (.bind (h.read ok a fun v y h a => ?_)))
     refine .bind (runs_index (fun zero => ⟨nofun, ?_⟩) fun pos => ?_)
     · refine h.finish scan_writes fun t zf => ?_
@@ -126,6 +184,16 @@ theorem covers_bsr {g : Kraken.X64.Reg w} {o : RegOrMem w} {i : Instr} (t : bsrI
       have none : (v == 0) = false := beq_false_of_ne some
       have := bsr_status a t (zf.trans ((beq_false_of_ne pos).trans none.symm))
       rwa [none, ← log2_clz some (by decide)] at this
+
+theorem covers_bsr {g : Kraken.X64.Reg w} {o : RegOrMem w} {i : Instr} (t : bsrInstr p g o = some i)
+    (ok : Fine o) : CoversWhen (Scans · o) p (.bsr g o) i :=
+  fun _ _ _ _ _ _ _ pre h _ a => h.bsr t ok (.inl pre) a
+
+/-- **On a processor that keeps the upper half, `bsr` needs no condition on its source**, and the source
+may be 32 bits in memory. -/
+theorem covers_bsr_on {g : Kraken.X64.Reg w} {o : RegOrMem w} {i : Instr}
+    (t : bsrInstr p g o = some i) (ok : Fine o) : CoversOn KeepsUpperHalf p (.bsr g o) i :=
+  fun _ _ _ _ _ _ _ keeps h _ a => h.bsr t ok (.inr keeps) a
 
 end
 

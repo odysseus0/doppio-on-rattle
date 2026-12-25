@@ -24,17 +24,20 @@ why the proof uses Rattle's `Refines` and not its simpler `Program` rules, which
 
 ## What is left
 
+The invariant that all system calls keep is `Linked` (`Agree/ProcessKernel.lean`, see [kernel.md](kernel.md)). It
+holds of the process that Rattle's `Loaded` describes (`linked_start`).
+
 | Part | What it needs | Difficulty |
 |---|---|---|
-| `Reads` | Decoders agree at each instruction start; `Covers` for each instruction | Other files of this project |
-| Side conditions of `safe` | The run fetches only at instruction starts; `bsr` never sees zero; `ret` goes to user code | Medium: Doppio's proof has the facts, but its theorem does not state them |
+| `Reads` | Proved (`reads`) | Done |
+| Side conditions of `safe` | Proved from the statement of Doppio's internal theorem (`binary_safe`), except `CallFacts` | `CallFacts`: medium |
 | `exit_group` | Proved (`Quiet.exit`, `exits_accepted`) | Done |
-| `write` | Rattle's demo proves it, but for a process that has opened no file. Redo it for `Quiet` | Small to medium |
-| `madvise` | Advice 14 changes nothing. Advice 4 gives the pages new frames, and needs mapped anonymous pages | Medium |
-| `mmap` | A place that was free, zeros in unused frames, `Apart` and `Rel` for the larger space | Medium to hard |
-| `openat` | The name read from memory, the new descriptor in `link`, a signal that may end the process | Medium to hard |
+| `write` | Proved (`answers_write`), given `Honest` and `CallFacts` | Done |
+| `madvise` | Proved for advice 14 and 4 (`answers_madvise`), given `CallFacts` | Done |
+| `mmap` | A place that was free, zeros in unused frames, `Apart` and `MemRel` for the larger space | Medium |
+| `openat` | The name read from memory, the new descriptor in `Table`, a signal that may end the process | Medium to hard |
 | `read` | The reply of the world is stored in the buffer and added to the record | Hard; the largest of the calls |
-| Start | `Here` from Rattle's `Loaded`: segments, command line, the 8 bytes below the stack pointer | Medium |
+| Start | `Here` from Rattle's `Loaded`: registers, command line, the 8 bytes below the stack pointer | Medium |
 
 ## Differences between the two models
 
@@ -44,7 +47,10 @@ why the proof uses Rattle's `Refines` and not its simpler `Program` rules, which
   grows the stack. The theorem needs that bound, or a proof that growing the stack is harmless.
 * **`madvise`.** In words, `Safety` says that `madvise` names only memory the process mapped itself. In
   Lean it says "not mapped at the start", and the contract does not ask that the range is mapped
-  (`madvise_unmapped`). Rattle leaves some such calls undefined, so we need the stronger fact.
-  Doppio's proof seems to have it.
+  (`madvise_unmapped`). Rattle leaves advice 4 undefined if the range meets the vDSO, so `CallFacts` asks that the
+  range is mapped. Doppio's proof has this, but does not state it: `Area.mapped`, in `ready_run`
+  (`Doppio/Safe/Calls.lean:307`).
+* **`write` of no bytes.** Rattle leaves it undefined at an address that is not a user address. Neither the contract nor
+  `kernelTouch` excludes it, so `CallFacts` does. Each of Doppio's four writes has a constant, positive length.
 * **Signals.** Doppio's contract leaves out a process that a signal ends. In Rattle, `write` and
   `openat` may raise SIGPIPE or SIGXFSZ, so the goal must accept an end by a signal.

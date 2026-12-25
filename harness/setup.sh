@@ -21,5 +21,7 @@ binary=deps/doppio/checker/bin/doppio
 lake env lean --run harness/Check.lean "$binary" .lake/instructions.tsv | tail -n 1
 python3 harness/gen_parts.py
 python3 harness/gen_text.py
+python3 harness/gen_accept.py
+bash harness/gen_root.sh
 objdump -d "$binary" | python3 harness/bsrl_data.py > Bsrl/Data.lean
 python3 harness/bsrl_parts.py Bsrl/Data.lean > Bsrl/Parts.lean

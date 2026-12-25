@@ -14,7 +14,8 @@ public import Agree.Rules
 namespace Agree
 open X86 X86.User X86.Sem X86.Insn
 open Kraken (Labels)
-open Kraken.X64 (Width MachineData Effects RegOrMem AddrExpr Operand StatusFlags Operation)
+open Kraken.X64 (Width MachineData Effects RegOrMem AddrExpr Operand StatusFlags Operation
+  ShiftCountExpr)
 
 variable {s : WpEnv} {late : Flags → Prop} {W : BitVec 64 → Prop} {p : Std.Rco Int64}
   {r₀ r : Regs} {x₀ x : InstrState} {k : MachineData} {w : Width}
@@ -34,20 +35,32 @@ theorem Held.ends (h : Held s W p r₀ x₀ k r x) (a : post ⟨k, p.upper⟩) :
 abbrev outcomes [Labels] (op : Operation w) (p : Std.Rco Int64) (k : MachineData) : Effects :=
   op.interp p k (fun data => .done ⟨data, p.upper⟩) fun target data => .done ⟨data, target⟩
 
+/-- The count of a shift is a number, and not zero once it is masked. -/
+def Counts (w : Width) : ShiftCountExpr → Prop
+  | .imm8 (.int64 v) => (v.toBitVec.take 8).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f) ≠ 0
+  | _ => False
+
 /-- On some processors a page fault leaves behind the flags that an update of memory was about to set.
 This says which flags `f` may be left behind in place of `old`. None of these instructions reads a flag
-that it may have changed, so running it again gives the same result. -/
+that it may have changed, so running it again gives the same result. In Rattle's model a shift by CL,
+or by zero, leaves no new flags behind. -/
 def LeftBehind : Operation w → (old f : Flags) → Prop
   | .add (.mem _) _, old, f | .sub (.mem _) _, old, f | .and (.mem _) _, old, f
-  | .or (.mem _) _, old, f | .xor (.mem _) _, old, f | .neg (.mem _), old, f
-  | .shl (.mem _) _, old, f | .shr (.mem _) _, old, f | .sar (.mem _) _, old, f => f.df = old.df
+  | .or (.mem _) _, old, f | .xor (.mem _) _, old, f | .neg (.mem _), old, f => f.df = old.df
+  | .shl (.mem _) c, old, f | .shr (.mem _) c, old, f | .sar (.mem _) c, old, f =>
+    Counts w c ∧ f.df = old.df
   | .inc (.mem _), old, f | .dec (.mem _), old, f => f.df = old.df ∧ f.cf = old.cf
   | _, _, _ => False
 
 /-- **Kraken's model of `op` covers Rattle's model of `i`** in states that satisfy `pre`. Take states
 that agree, and suppose that
 every outcome Kraken's model leaves open satisfies `post` and writes only bytes in `W`. Then every
-outcome of Rattle's model agrees with one that satisfies `post`. -/
+outcome of Rattle's model agrees with one that satisfies `post`.
+
+This is about outcomes other than one: in Rattle's model an access to a mapped address may raise a page
+fault, after which the instruction starts again. `At` assumes that such a fault is accepted if registers
+and memory are as the instruction found them, but for flags that `LeftBehind` names. The cycle
+(`Agree/ProcessStep`) and the run (`Agree/ProcessRun`) show that the restart is harmless. -/
 def CoversWhen [Labels] (pre : MachineData → Prop) (p : Std.Rco Int64) (op : Operation w)
     (i : Instr) : Prop :=
   ∀ (s : WpEnv) (late : Flags → Prop) (W : BitVec 64 → Prop) (post) (k : MachineData) (r : Regs)
@@ -55,6 +68,8 @@ def CoversWhen [Labels] (pre : MachineData → Prop) (p : Std.Rco Int64) (op : O
     Allows W post (outcomes op p k) →
     s.Runs i.dispatch r x fun _ r' y => Ends s W post r x r' y
 
+/-- `CoversWhen` in every state. So it too is about the outcomes other than a page fault on a mapped
+address, after which the instruction starts again. -/
 def Covers [Labels] (p : Std.Rco Int64) (op : Operation w) (i : Instr) : Prop :=
   ∀ (s : WpEnv) (late : Flags → Prop) (W : BitVec 64 → Prop) (post) (k : MachineData) (r : Regs)
     (x : InstrState), At s late W p r x k r x → (∀ f, LeftBehind op r.flags f → late f) →

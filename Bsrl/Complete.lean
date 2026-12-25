@@ -1,4 +1,6 @@
-import Bsrl.Main
+module
+
+public import Bsrl.Main
 
 /-!
 # `Next` leaves nothing out
@@ -11,6 +13,7 @@ allows, and `bsrl_source_ne_zero` speaks of all of them.
 open Kraken.X64 Doppio Doppio.Bytes
 open ConLecheX86.Start (Proc OsCall Input kernel CStr HasAt)
 
+@[expose] public section
 namespace Bsrl
 
 theorem all_forall {ι : Type} {P : ι → MachineState → Prop} (e : Effects) (h0 : e.All fun _ => True)

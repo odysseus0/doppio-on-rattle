@@ -1,4 +1,6 @@
-import Bsrl.Check
+module
+
+public import Bsrl.Check
 
 /-!
 # Where one step of the process can lead
@@ -11,6 +13,7 @@ the address on the stack.
 open Kraken.X64 Doppio Doppio.Bytes
 open ConLecheX86.Start (Proc OsCall Input kernel)
 
+@[expose] public section
 namespace Bsrl
 
 /-- **`q` is a state in which a step from `p` may end**: the process has a step from `p`, and `q` has every property that

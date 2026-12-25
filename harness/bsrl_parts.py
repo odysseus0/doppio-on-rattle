@@ -2,12 +2,15 @@
 """Writes Parts.lean from the cuts in Data.lean (the first argument) to stdout."""
 import re, sys
 c = [int(x) for x in re.search(r'cuts : List Nat := \[(.*)\]', open(sys.argv[1]).read())[1].split(',')]
-print('''import Bsrl.Check
+print('''module
+
+public import Bsrl.Check
 
 /-! The sweep of the two executable sections, part by part, evaluated by Lean's kernel. Written by `gen_parts.py`. -/
 
 open Bsrl Doppio.Bytes.Binary
 
+@[expose] public section
 namespace Bsrl
 
 theorem start_part : part startText starts0 0 890 = true := by decide +kernel''')

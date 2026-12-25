@@ -1,5 +1,7 @@
-import Bsrl.Parts
-import Bsrl.Flow
+module
+
+public import Bsrl.Parts
+public import Bsrl.Flow
 
 /-!
 # What the sweep finds holds of `File.fetch`
@@ -7,6 +9,7 @@ import Bsrl.Flow
 
 open Kraken.X64 Doppio Doppio.Bytes Doppio.Bytes.Binary
 
+@[expose] public section
 namespace Bsrl
 
 theorem window_bytes {s : Section} (hw : s.file.WF) {o stop : Nat} (h : s.offset + stop + 15 ≤ s.file.size)

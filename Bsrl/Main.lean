@@ -1,5 +1,7 @@
-import Bsrl.Sound
-import Bsrl.Guard
+module
+
+public import Bsrl.Sound
+public import Bsrl.Guard
 
 /-!
 # At each `bsrl` of the binary the source is not zero
@@ -10,6 +12,7 @@ For Doppio's own `step`, on the bytes of the file its theorem names. The one hyp
 open Kraken.X64 Doppio Doppio.Bytes
 open ConLecheX86.Start (Proc)
 
+@[expose] public section
 namespace Bsrl
 
 /-- A run of the file `f` from `p`, one step after the other. -/

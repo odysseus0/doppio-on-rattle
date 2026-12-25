@@ -7,25 +7,25 @@ public import Agree.Instructions
 
 On some processors an update of memory may fault after it has written its flags. The instruction then
 starts again with those flags (`LeftBehind`). Its outcomes are the same, since it does not read them.
-A shift by zero is the exception: it keeps the old flags. Doppio's binary shifts no operand in
-memory.
 -/
 
 @[expose] public section
 namespace Agree
 open Kraken (Labels)
-open Kraken.X64 (Width MachineData StatusFlags Operation)
+open Kraken.X64 (Width MachineData StatusFlags Operation ShiftCountExpr)
 
 variable {w : Width}
 
-/-- A shift of memory is not by zero. -/
-def Shifts [Labels] (p : Std.Rco Int64) (k : MachineData) : Operation w → Prop
-  | .shl (.mem _) c | .shr (.mem _) c | .sar (.mem _) c => c.interpMasked k p w ≠ 0
-  | _ => True
+theorem Counts.masked [Labels] {p : Std.Rco Int64} {k : MachineData} {c : ShiftCountExpr}
+    (h : Counts w c) : c.interpMasked k p w ≠ 0 := by
+  unfold Counts at h
+  split at h
+  · exact h
+  · exact h.elim
 
 theorem outcomes_again [Labels] {p : Std.Rco Int64} {k : MachineData} {status : StatusFlags}
-    {op : Operation w} (left : LeftBehind op (flagsOf k.status k.df) (flagsOf status k.df))
-    (shifts : Shifts p k op) : outcomes op p { k with status } = outcomes op p k := by
+    {op : Operation w} (left : LeftBehind op (flagsOf k.status k.df) (flagsOf status k.df)) :
+    outcomes op p { k with status } = outcomes op p k := by
   cases op
   case add d o | sub d o | and d o | or d o | xor d o =>
     cases d with
@@ -48,7 +48,7 @@ theorem outcomes_again [Labels] {p : Std.Rco Int64} {k : MachineData} {status : 
     cases d with
     | reg _ => exact left.elim
     | mem e =>
-      have zero : (c.interpMasked k p w == 0) = false := beq_false_of_ne shifts
+      have zero : (c.interpMasked k p w == 0) = false := beq_false_of_ne left.1.masked
       have zero' : (c.interpMasked { k with status } p w == 0) = false := zero
       have load : ∀ (addr : BitVec 64) (ret ret' : w.type → MachineData → Kraken.X64.Effects),
           (∀ v dmem, ret v { k with status, dmem } = ret' v { k with dmem }) →
@@ -67,7 +67,8 @@ theorem LeftBehind.df {op : Operation w} {old f : X86.Flags} (left : LeftBehind 
     f.df = old.df := by
   cases op
   case inc d | dec d => cases d <;> first | exact left.1 | exact left.elim
-  case add d _ | sub d _ | and d _ | or d _ | xor d _ | neg d | shl d _ | shr d _ | sar d _ =>
+  case shl d _ | shr d _ | sar d _ => cases d <;> first | exact left.2 | exact left.elim
+  case add d _ | sub d _ | and d _ | or d _ | xor d _ | neg d =>
     cases d <;> first | exact left | exact left.elim
   all_goals exact left.elim
 
