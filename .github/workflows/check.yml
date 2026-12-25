@@ -1,0 +1,16 @@
+name: Check
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install elan
+        run: curl -sSf https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
+      - name: Lean's kernel
+        run: bash check.sh
+      - name: Doppio and con-leche
+        run: bash harness/second_opinion.sh
