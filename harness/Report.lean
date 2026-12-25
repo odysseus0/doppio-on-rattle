@@ -16,6 +16,7 @@ is about, written to the file named as the argument.
 #print axioms conditions_exist
 #print axioms reads
 #print axioms bsr_differs_closed
+#print axioms agrees_binary
 
 def main (args : List String) : IO Unit := do
   let mut bytes := ByteArray.emptyWithCapacity doppioFile.size

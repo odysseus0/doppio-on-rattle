@@ -20,6 +20,15 @@ import Agree.Calls
 import Agree.CallsRun
 import Agree.CallsStart
 import Agree.CallsStep
+import Agree.Converse
+import Agree.ConverseAll
+import Agree.ConverseCases
+import Agree.ConverseDefinite
+import Agree.ConverseFlags
+import Agree.ConverseMeasured
+import Agree.ConverseProducts
+import Agree.ConverseShifts
+import Agree.ConverseSweep
 import Agree.DecodeBinary
 import Agree.DecodeCheck
 import Agree.DecodeInstances
