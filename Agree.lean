@@ -90,5 +90,6 @@ import Agree.Scan
 import Agree.ScanWitness
 import Agree.Shifts
 import Agree.Stack
+import Agree.WideBinary
 
 /-! Every module of the project. Written by `harness/gen_root.sh`. -/

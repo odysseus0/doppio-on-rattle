@@ -1,6 +1,7 @@
 # Doppio's guarantee on Rattle's model of Linux
 
-**Proved** (`Agree/Final.lean`, `doppio_on_linux`). Take the process that Rattle's model of `execve` makes from
+**Proved** (`Agree/Final.lean`, `doppio_on_linux`), with Doppio's theorems as a hypothesis (`DoppioProved`;
+`Agree/Along/Binary.lean` puts Doppio's proof in). Take the process that Rattle's model of `execve` makes from
 Doppio's binary. Every state it can reach is modelled. It ends only by `exit_group`, or by SIGPIPE or SIGXFSZ right
 after a reply that brought the signal. If the status is 0, exactly one `openat` succeeded, and the bytes that `read`
 delivered on its descriptor were accepted and have a model. If system calls answer, it does end.
@@ -43,8 +44,8 @@ None of these breaks Doppio's theorem.
 
 * **The first stack slot.** `Entry` takes the 8 bytes below the first stack pointer as mapped, "or Linux
   maps them at the first access". Rattle's `Loaded` maps them if `Launch.stackBytes` is at least 8
-  (`slot_mapped`). With many thousands of arguments they may be unmapped (`slot_unmapped`), and the first `call`
-  grows the stack. The theorem asks for that bound. A stack limit of at least 8 MiB and at most 15,000 strings are enough (`room_of_few`).
+  (`slot_mapped`). If the first stack pointer is at the start of the lowest page of the stack they are not (`slot_unmapped`), and the first
+  `call` grows the stack. The theorem asks for that bound. A stack limit of at least 8 MiB and at most 15,000 strings are enough (`room_of_few`).
 * **`madvise`.** In words, `Safety` says that `madvise` names only memory the process mapped itself. In
   Lean it says "not mapped at the start", and the contract does not ask that the range is mapped
   (`madvise_unmapped`). Rattle leaves advice 4 undefined if the range meets the vDSO. Doppio's proof knows that

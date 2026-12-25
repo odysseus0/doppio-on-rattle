@@ -1,13 +1,14 @@
 module
 
-public import Agree.AcceptBinary
+public import Agree.AcceptSweep
+public import Doppio.Bytes.Binary.Data
 public import Agree.Shifts
 
 /-!
 # The binary shifts registers of 32 and 64 bits only
 
 `accepts` also lets shifts of 8 and 16 bits through. There Intel's processors leave one more flag undefined than AMD's,
-so the converse leaves them out (`Agree/ConverseShifts`). The kernel finds here that the binary has none.
+so the converse leaves them out (`Agree/ConverseShifts`). The kernel finds in `Agree/WideBinary` that the binary has none.
 -/
 
 @[expose] public section
@@ -128,49 +129,6 @@ theorem Wide.of_stretch {s : Section} (wf : s.file.WF) (count : Nat) {o e : Nat}
   have front := wideSweep_le found
   refine Wide.of_sweep (m := e' + 15 - o) (fun j lt => ?_) (by omega) found
   exact s.window_byte (n := e' + 15 - o) wf lt (by omega)
-
-theorem startText_wide : Wide startText 0 startText.size := .of_stretch binary_wf 210 (by decide +kernel)
-
-theorem wide0 : Wide text 0 8022 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide1 : Wide text 8022 15321 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide2 : Wide text 15321 24512 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide3 : Wide text 24512 31556 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide4 : Wide text 31556 38747 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide5 : Wide text 38747 46023 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide6 : Wide text 46023 53024 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide7 : Wide text 53024 59990 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide8 : Wide text 59990 67709 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide9 : Wide text 67709 75795 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide10 : Wide text 75795 84214 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide11 : Wide text 84214 92062 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide12 : Wide text 92062 99805 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide13 : Wide text 99805 107118 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide14 : Wide text 107118 114430 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide15 : Wide text 114430 123382 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide16 : Wide text 123382 130892 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide17 : Wide text 130892 139235 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide18 : Wide text 139235 149352 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide19 : Wide text 149352 158865 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide20 : Wide text 158865 166370 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide21 : Wide text 166370 174345 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide22 : Wide text 174345 181866 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide23 : Wide text 181866 190113 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide24 : Wide text 190113 197770 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide25 : Wide text 197770 206030 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide26 : Wide text 206030 216406 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide27 : Wide text 216406 226189 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide28 : Wide text 226189 235100 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide29 : Wide text 235100 243398 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide30 : Wide text 243398 250839 := .of_stretch binary_wf 2000 (by decide +kernel)
-theorem wide31 : Wide text 250839 252718 := .of_stretch binary_wf 416 (by decide +kernel)
-
-/-- The checker: 62416 instructions. -/
-theorem text_wide : Wide text 0 text.size :=
-  (((((wide0.append wide1).append (wide2.append wide3)).append ((wide4.append wide5).append (wide6.append
-    wide7))).append (((wide8.append wide9).append (wide10.append wide11)).append ((wide12.append wide13).append
-    (wide14.append wide15)))).append ((((wide16.append wide17).append (wide18.append wide19)).append
-    ((wide20.append wide21).append (wide22.append wide23))).append (((wide24.append wide25).append
-    (wide26.append wide27)).append ((wide28.append wide29).append (wide30.append wide31)))))
 
 end Decode
 end Agree

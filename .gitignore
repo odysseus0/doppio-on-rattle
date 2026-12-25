@@ -8,3 +8,4 @@ Agree/DecodeBinary.lean
 Bsrl/Data.lean
 Bsrl/Parts.lean
 Agree/AcceptBinary.lean
+Agree/WideBinary.lean

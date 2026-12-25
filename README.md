@@ -6,21 +6,29 @@ contract for six Linux system calls. Its authors [plan](https://leanprover.githu
 x86 model of [Rattle](https://github.com/anthropics/rattle): "do both models allow the same outcomes for each
 instruction Doppio uses?"
 
-This project answers that in Lean, and carries Doppio's guarantee over to Rattle's model of the processor and of Linux.
+This project answers that in Lean for Doppio's released binary, and carries Doppio's guarantee over to Rattle's model of
+the processor and of Linux.
 
 ## The result
 
-1. **On the 62,626 instructions of Doppio's binary, every outcome that Rattle's model allows, Kraken's allows too**
-   (`reads` in `Agree/Reads.lean`), decoding included. This is the direction that a proof over Kraken needs. Two
-   conditions depend on the run, and every run of Doppio meets them (`binary_safe_facts` in `Agree/Calls.lean`).
-2. **The models differ on one instruction that Doppio uses**: 32-bit `bsr` with a zero source. Kraken keeps the
-   destination register. Rattle, for an Intel processor known only from the manual, also lets its upper half be cleared
-   (`bsr_differs_closed`). For the Intel chips that Rattle has measured, and for AMD, there is no difference. Doppio's
-   four `bsrl` never see zero, so its proof stands.
-3. **Doppio's guarantee holds in Rattle's model** (`doppio_on_linux` in `Agree/Final.lean`). Take the process that
-   Rattle's `execve` makes from `checker/bin/doppio`. If it exits with status 0, the bytes that `read` delivered from the
-   file on its command line are declarations that con-leche accepts and that have a model. No step leaves the model. Only
-   SIGPIPE or SIGXFSZ can kill it, so it never crashes.
+1. **Whatever Rattle's model allows on an instruction of the binary, Kraken's allows too** (`reads` in
+   `Agree/Reads.lean`), for all 62,626 instructions, decoding included. This is the direction that a proof over Kraken
+   needs. It starts from states in which Kraken's model says something. Two conditions depend on the run, and every run
+   of Doppio meets them (`binary_safe_facts` in `Agree/Calls.lean`).
+2. **One exception was found: 32-bit `bsr` with a zero source.** Kraken keeps the destination register, as Intel's
+   machine-readable manual does. Rattle also lets an Intel processor clear its upper half, because a footnote in the
+   printed manual says that some older ones do (`bsr_differs_closed`). None of the Intel chips that Rattle has measured
+   does, nor does AMD. Doppio's four `bsrl` never see zero, so its proof stands.
+3. **The other way round, Kraken allows more only on instructions that leave flags undefined, and on a `ret` to an
+   address of 2^47 or above.** Where the manual leaves a flag open, Kraken allows both values. So does Rattle for a
+   processor known only from the manual, except after `bsr` on Intel. For a chip that it has measured, Rattle has the
+   chip's own value. On an AMD processor known only from the manual, wherever Kraken's model says something and `ret`
+   stays below 2^47, both allow the same outcomes for every instruction of the binary but `syscall`, which Kraken does
+   not model (`agrees_binary` in `Agree/ConverseAll.lean`).
+4. **Doppio's guarantee holds in Rattle's model** (`doppio_on_linux` in `Agree/Final.lean`), given Doppio's own
+   theorems. Take the process that Rattle's `execve` makes from `checker/bin/doppio`. If it exits with status 0, the
+   bytes that `read` delivered from the file on its command line are declarations that con-leche accepts and that have a
+   model. No step leaves the model. Only SIGPIPE or SIGXFSZ can kill it, so it never crashes.
 
 ## Check it
 
@@ -34,14 +42,15 @@ Linux machine with 4 cores and 15 GB of memory, and needs `git`, `patch`, `pytho
 
 ## What is assumed
 
-- **Doppio's own theorems** (`DoppioProved`). `check.sh` takes them as a hypothesis, because Doppio's proof has more than
-  10,000 files. `lake build Agree.Along.Binary` puts the proof itself in their place (`doppio_on_linux_proved`); it
-  needs about 22 GB of memory and several processor hours.
+- **Doppio's own theorems, and a check of ours of the form of its text** (`DoppioProved`). `check.sh` takes them as a
+  hypothesis, because Doppio's proof has more than 10,000 files. So Kraken and Doppio's contract still appear in that
+  statement. `lake build Agree.Along.Binary` puts the proof itself in their place (`doppio_on_linux_proved`), and then
+  they do not. That build needs about 22 GB of memory and several processor hours.
 - **The launch** (`Conditions`): standard output and error are open, a seccomp filter lets the six calls pass, and 8
   bytes below the first stack pointer are mapped (true with a stack limit of 8 MiB and up to 15,000 arguments and
-  environment strings).
+  environment strings). Two more conditions, `cmov` and `loose`, leave out no real launch.
 - **The outside world** (`Honest`): it answers `openat`, `read` and `write`, and does nothing else to the process. So
-  no `kill`, Ctrl-C or debugger. Nothing is assumed about the bytes that `read` gives.
+  no `kill`, Ctrl-C, debugger or out-of-memory kill. Nothing is assumed about the bytes that `read` gives.
 - **Rattle's model** matches real processors and Linux, which its authors test and do not prove.
 
 `conditions_exist` proves that these conditions can all be met. [docs/trust.md](docs/trust.md) compares what
@@ -51,7 +60,6 @@ Doppio trusted before with what this theorem trusts.
 
 - That any run reaches status 0. That is shown by experiment: on Rattle's executable model, Doppio gives the same
   status and output as on a real processor, for seven small files (`harness/run_on_model.sh`).
-- That Kraken allows only what Rattle allows. Only the direction that Doppio's proof needs is proved.
 - Anything about instructions or operand forms that Doppio does not use.
 
 ## Where things are
@@ -61,6 +69,7 @@ Doppio trusted before with what this theorem trusts.
 | Agreement of the instructions, by family | `Agree/Instructions`, `Arithmetic`, `Shifts`, `Moves`, `Scan`, `Products`, `Stack`, `Branch` |
 | Both decoders on every instruction; the two together | `Agree/Decode*`; `Agree/All`, `Accept*`, `Reads` |
 | The `bsr` difference, and for which processors | `Agree/ScanWitness` |
+| The other direction | `Agree/Converse*`, table in `ConverseAll` |
 | What holds along every run: instruction starts, returns, nonzero `bsrl` sources, two facts about the calls | `Agree/Along*`, `Agree/Calls*`, `Bsrl/` |
 | Linux: the simulation, the invariant, the calls, the start | `Agree/Process*`; [docs/process.md](docs/process.md), [docs/kernel.md](docs/kernel.md) |
 | The final theorem; the same with Doppio's proof | `Agree/Final`; `Agree/Along/Binary` |
@@ -68,7 +77,8 @@ Doppio trusted before with what this theorem trusts.
 `harness/setup.sh` writes the generated files, which are not in the repository. `harness/rattle-lean-4.37.patch` is all
 that was changed in Rattle: the Lean version, one renamed variable, two split rewrites. `witness/` has two reviews'
 experiments. `Agree/CallsStart.lean` is written from Doppio's own proof by `harness/gen_calls.py`, and several
-`Agree/Process*` files adapt lemmas of Rattle's demo; both are under the Apache License 2.0, as their headers say.
+`Agree/Process*` files adapt lemmas of Rattle's demo; both are under the Apache
+License 2.0 ([LICENSE](LICENSE)), as their headers say.
 
 ### Doppio on Rattle's executable model
 
@@ -87,10 +97,12 @@ sets Doppio's `--work-gib`, and `JOBS` the number of runs at a time.
 
 ## Related work
 
-- [kraken-x86acl2-refinement](https://github.com/scaraven/kraken-x86acl2-refinement) proves Kraken against ACL2's
-  x86isa for sequential user code, without paging or system calls. It already names the `bsr` case.
-- Kraken's own `KrakenSDM` proves Kraken's instructions against Intel's machine-readable manual.
+- [kraken-x86acl2-refinement](https://github.com/scaraven/kraken-x86acl2-refinement) proves Kraken's instructions for
+  one verifier, and extensions of them, against ACL2's x86isa: sequential user code, without paging or system calls. It
+  already names the `bsr` case.
+- Kraken is fuzzed against Intel's emulator SDE. Its repository also has `bugfinders/KrakenSDM`, which proves the
+  instructions in its scope against Intel's machine-readable manual.
 - The rules for Linux processes, and the proof that they are adequate, are Rattle's.
 
-New here: a proof against a model with chip-by-chip choices, paging and restarts after faults, for a whole third-party
-binary, down to its system calls and its start.
+What this adds: a model with chip-by-chip choices, page rights and restarts after faults, both directions, and a whole
+third-party binary, down to its system calls and its start.

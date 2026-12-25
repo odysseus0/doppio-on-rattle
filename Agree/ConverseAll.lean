@@ -1,7 +1,7 @@
 module
 
 public import Agree.ConverseMeasured
-public import Agree.ConverseSweep
+public import Agree.WideBinary
 public import Agree.Reads
 
 /-!
