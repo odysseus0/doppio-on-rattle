@@ -25,7 +25,7 @@ universe w
 theorem doppioProved (h64 : System.Platform.numBits = 64) : DoppioProved.{w} checkerCode checkerRodata where
   sound := ⟨_, Doppio.sound.{w} h64⟩
   twoStep := ConLecheX86.Check.Final.version37_two_step_own
-  layer := ⟨Doppio.Bytes.Binary.binaryLayer, rfl⟩
+  layer := ⟨Doppio.binaryLayer, rfl⟩
   forms := Along.checker_forms
   sixtyFour := h64
 
