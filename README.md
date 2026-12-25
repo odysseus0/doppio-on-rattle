@@ -87,7 +87,7 @@ After `check.sh`, `harness/second_opinion.sh` writes the main theorems and all t
 
 | Theorems | Export | Doppio | con-leche |
 |---|---|---|---|
-| `doppio_on_linux`, `reads`, `agrees_binary` and six more | 353 MB | accepted, 75 seconds | still running |
+| `doppio_on_linux`, `reads`, `agrees_binary` and six more | 353 MB | accepted, 75 seconds | accepted, 12 minutes on 4 cores |
 | `doppio_on_linux_proved`, with Doppio's own proof | 8.9 GB | not run, for lack of a large Linux machine | accepted, 5 minutes and 34 GB on the MacBook |
 
 For the second row, build `Agree.Along.Binary` first and run
