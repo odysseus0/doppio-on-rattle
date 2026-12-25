@@ -22,7 +22,6 @@ lake env lean --run harness/Check.lean "$binary" .lake/instructions.tsv | tail -
 python3 harness/gen_parts.py
 python3 harness/gen_text.py
 python3 harness/gen_accept.py
-python3 harness/gen_wide.py
 bash harness/gen_root.sh
 python3 harness/bsrl_data.py < .lake/instructions.tsv > Bsrl/Data.lean
 python3 harness/bsrl_parts.py Bsrl/Data.lean > Bsrl/Parts.lean

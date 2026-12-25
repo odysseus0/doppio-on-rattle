@@ -28,7 +28,6 @@ import Agree.ConverseFlags
 import Agree.ConverseMeasured
 import Agree.ConverseProducts
 import Agree.ConverseShifts
-import Agree.ConverseSweep
 import Agree.DecodeBinary
 import Agree.DecodeCheck
 import Agree.DecodeInstances
@@ -90,6 +89,5 @@ import Agree.Scan
 import Agree.ScanWitness
 import Agree.Shifts
 import Agree.Stack
-import Agree.WideBinary
 
 /-! Every module of the project. Written by `harness/gen_root.sh`. -/

@@ -1,7 +1,6 @@
 module
 
 public import Agree.ConverseMeasured
-public import Agree.WideBinary
 public import Agree.Reads
 
 /-!
@@ -143,8 +142,7 @@ theorem imul_eq {d : Option (RegOrMem w)} {l : RegOrMem w} {o : Operand w} (wide
 
 /-- **The converse for every operation of the binary.** Rattle's model allows each outcome that Kraken's model allows,
 on every processor known only from its manual; for `bsr` it must be AMD's. -/
-theorem attains_operation (t : Decode.operation op = some i) (a : acceptsOperation p.upper op = true)
-    (wide : wideOperation op = true) :
+theorem attains_operation (t : Decode.operation op = some i) (a : acceptsOperation p.upper op = true) :
     Attains (fun s => Loose s ∧ (isBsr op = true → ScansAsAmd s)) (Returns op) p op i := by
   have two {d : RegOrMem w} {o : Operand w} (a : (plainRegMem d && plainOperand o) = true) :
       plainRegMem d = true ∧ plainOperand o = true := by simpa using a
@@ -200,21 +198,24 @@ theorem attains_operation (t : Decode.operation op = some i) (a : acceptsOperati
         fun _ _ => trivial
     case shl d c =>
       cases d with
-      | mem => cases a
+      | mem => cases w <;> cases a
       | reg g =>
-        have size : w = .W32 ∨ w = .W64 := by cases w <;> first | exact .inl rfl | exact .inr rfl | cases wide
+        have size : w = .W32 ∨ w = .W64 := by cases w <;> first | exact .inl rfl | exact .inr rfl | cases a
+        have a : plainCount c = true := by cases w <;> first | exact a | cases a
         exact (shift (op' := .shl) size t a).weaken (fun _ h => h.1.shifts) fun _ _ => trivial
     case shr d c =>
       cases d with
-      | mem => cases a
+      | mem => cases w <;> cases a
       | reg g =>
-        have size : w = .W32 ∨ w = .W64 := by cases w <;> first | exact .inl rfl | exact .inr rfl | cases wide
+        have size : w = .W32 ∨ w = .W64 := by cases w <;> first | exact .inl rfl | exact .inr rfl | cases a
+        have a : plainCount c = true := by cases w <;> first | exact a | cases a
         exact (shift (op' := .shr) size t a).weaken (fun _ h => h.1.shifts) fun _ _ => trivial
     case sar d c =>
       cases d with
-      | mem => cases a
+      | mem => cases w <;> cases a
       | reg g =>
-        have size : w = .W32 ∨ w = .W64 := by cases w <;> first | exact .inl rfl | exact .inr rfl | cases wide
+        have size : w = .W32 ∨ w = .W64 := by cases w <;> first | exact .inl rfl | exact .inr rfl | cases a
+        have a : plainCount c = true := by cases w <;> first | exact a | cases a
         exact (shift (op' := .sar) size t a).weaken (fun _ h => h.1.shifts) fun _ _ => trivial
     case xchg d g =>
       cases d with
@@ -250,10 +251,9 @@ theorem Agrees.of [Labels] {on : WpEnv → Prop} {pre : MachineData → Prop} (c
 
 /-- **The answer for a processor known only from the manual**: for each operation of Doppio's binary the models allow
 the same outcomes, for `bsr` on AMD's processors only. -/
-theorem agrees_operation (t : Decode.operation op = some i) (a : acceptsOperation p.upper op = true)
-    (wide : wideOperation op = true) :
+theorem agrees_operation (t : Decode.operation op = some i) (a : acceptsOperation p.upper op = true) :
     Agrees (fun s => s.config.cfg.Valid .manual ∧ (isBsr op = true → AmdByManual s)) (Returns op) p op i := by
-  have attain := (attains_operation t a wide).weaken
+  have attain := (attains_operation t a).weaken
     (on' := fun s => s.config.cfg.Valid .manual ∧ (isBsr op = true → AmdByManual s))
     (fun s h => ⟨loose_of_manual h.1, fun b => (h.2 b).scans⟩) fun _ => id
   cases b : isBsr op with
@@ -299,20 +299,18 @@ theorem agrees_binary {pc next : Int64} {d : Decoded} (start : Starts pc) (e : b
     ∃ i, translate d = some i ∧
       AgreesDecoded (fun s => s.config.cfg.Valid .manual ∧ (scansBits d = true → AmdByManual s)) ⟨pc, next⟩ d i := by
   have one {s : Section} (which : s = startText ∨ s = text)
-      (agrees : ∀ {o}, Boundary s o → o < s.size → Decode.AgreeAt s o) (wide : Decode.Wide s 0 s.size)
-      (start : StartsIn s pc) : ∃ i, translate d = some i ∧ wideShift d = true := by
+      (agrees : ∀ {o}, Boundary s o → o < s.size → Decode.AgreeAt s o) (start : StartsIn s pc) :
+      ∃ i, translate d = some i := by
     obtain ⟨o, boundary, lt, rfl⟩ := start
     obtain ⟨n, dec, -, -⟩ := fetch_at which lt e
     obtain ⟨d', n', i, dec', same, -⟩ := agrees boundary lt
-    obtain ⟨d'', n'', dec'', ok⟩ := wide.all boundary lt
-    rw [dec] at dec' dec''
+    rw [dec] at dec'
     cases dec'
-    cases dec''
-    exact ⟨i, same, ok⟩
-  have ⟨i, same, wide⟩ : ∃ i, translate d = some i ∧ wideShift d = true := by
+    exact ⟨i, same⟩
+  have ⟨i, same⟩ : ∃ i, translate d = some i := by
     rcases start with start | start
-    · exact one (.inl rfl) Decode.startText_agrees Decode.startText_wide start
-    · exact one (.inr rfl) Decode.text_agrees Decode.text_wide start
+    · exact one (.inl rfl) Decode.startText_agrees start
+    · exact one (.inr rfl) Decode.text_agrees start
   have ok := start.accepts e
   refine ⟨i, same, ?_⟩
   cases d with
@@ -333,7 +331,7 @@ theorem agrees_binary {pc next : Int64} {d : Decoded} (start : Starts pc) (e : b
     | avx => cases ok
     | regular size w op =>
       cases size with
-      | W64 => exact agrees_operation (p := ⟨pc, next⟩) same ok wide
+      | W64 => exact agrees_operation (p := ⟨pc, next⟩) same ok
       | _ => cases ok
 
 /-! ## Where Kraken's model allows more, with a state -/

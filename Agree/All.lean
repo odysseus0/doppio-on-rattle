@@ -87,7 +87,8 @@ def acceptsOperation (next : Int64) : {w : Width} → Operation w → Bool
   | _, .lea _ e | _, .prefetch .t0 e => plainAddress e
   | .W32, .mul o | .W64, .mul o | .W32, .div o | .W64, .div o => plainRegMem o
   | .W32, .imul _ l o | .W64, .imul _ l o => plainRegMem l && plainOperand o
-  | _, .shl (.reg _) c | _, .shr (.reg _) c | _, .sar (.reg _) c => plainCount c
+  | .W32, .shl (.reg _) c | .W32, .shr (.reg _) c | .W32, .sar (.reg _) c
+  | .W64, .shl (.reg _) c | .W64, .shr (.reg _) c | .W64, .sar (.reg _) c => plainCount c
   | _, .bswap _ | _, .xchg (.reg _) _ | _, .ret => true
   | _, .jmp (.rel (.int64 d)) | _, .call (.rel (.int64 d)) => reaches next d
   | _, _ => false
@@ -387,16 +388,16 @@ theorem covers_operation {op : Operation w} (t : Decode.operation op = some i)
       | exact (covers_translated_imul t (by simp) a).when _
   case shl d c =>
     cases d with
-    | mem => cases a
-    | reg g => exact (covers_translated_shift (op := .shl) t a).when _
+    | mem => cases w <;> cases a
+    | reg g => cases w <;> first | cases a | exact (covers_translated_shift (op := .shl) t a).when _
   case shr d c =>
     cases d with
-    | mem => cases a
-    | reg g => exact (covers_translated_shift (op := .shr) t a).when _
+    | mem => cases w <;> cases a
+    | reg g => cases w <;> first | cases a | exact (covers_translated_shift (op := .shr) t a).when _
   case sar d c =>
     cases d with
-    | mem => cases a
-    | reg g => exact (covers_translated_shift (op := .sar) t a).when _
+    | mem => cases w <;> cases a
+    | reg g => cases w <;> first | cases a | exact (covers_translated_shift (op := .sar) t a).when _
   case xchg d g =>
     cases d with
     | mem => cases a
