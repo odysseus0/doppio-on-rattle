@@ -314,9 +314,9 @@ def Answers (A : Around ω) (f : Doppio.File) (args : List (List UInt8)) (p0 : P
         (fun w' v' => ∃ q, mid q ∧ Here (A.setup f args p0 side) q w' v')
         (syscall .any A.scope A.thread w) [] v
 
-/-- **A gap in `Safety`.** It says in words that `madvise` names only memory that the process mapped
-itself. `Own` says less: not mapped at the start. The contract does not ask that the range is
-mapped, as it does for `read`, so a call that names memory that was never mapped passes. -/
+/-- **The words and the Lean statement differ.** Doppio's text on `Safety` says that `madvise` names only memory that
+the process mapped itself. The Lean statement (`Own`) says less: the bytes were not mapped at the start. So the statement
+also allows a call that names memory that was never mapped. Doppio's proof has the stronger fact (`CallFacts`). -/
 theorem madvise_unmapped {t : MachineData} {input : Option ConLecheX86.Start.Input}
     (advice : t.regs.rdx.toBitVec = 4#64)
     (never : ∀ i < ConLecheX86.Start.pageUp t.regs.rsi.toNat,

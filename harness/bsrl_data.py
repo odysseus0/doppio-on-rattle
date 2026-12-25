@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
 """Writes Data.lean: the bitmap of instruction starts that Sweep.lean checks.
-Input: `objdump -d checker/bin/doppio` on stdin. Untrusted: a wrong bitmap makes the Lean check fail."""
-import re, sys
-rows = {}
-for l in sys.stdin:
-    m = re.match(r'\s*([0-9a-f]+):\t([0-9a-f ]+)\t(.*)', l)
-    if m: rows[int(m[1], 16)] = m[3]
+Input: `.lake/instructions.tsv` (address, bytes) on stdin. Untrusted: a wrong bitmap makes the Lean check fail."""
+import sys
+rows = {int(l.split('\t')[0], 16) for l in sys.stdin}
 WIN = [(0x2001fa2a, 0x2001fa40), (0x2001faa4, 0x2001faba), (0x2001fbb2, 0x2001fbc8), (0x2001fc2c, 0x2001fc3a)]
 def g(lo, hi):
     n = 0

@@ -138,7 +138,8 @@ theorem write_wp (rdi : Param.int.truncate (u.gpr.get .rdi) = fd) (rsi : u.gpr.g
     (size : count.toNat = bytes.length)
     (x : Exchange W goal i (.syscall .write [.value fd, .input bytes, .value count] false)
       (Sent bytes.length) v fun a after =>
-        (∀ number, a.signal = some number → goal.post after.trace (.killed number)) ∧
+        (∀ number, a.signal = some number → number = SIGPIPE ∨ number = SIGXFSZ →
+          goal.post after.trace (.killed number)) ∧
         ∀ pending, Ready (holding after pending).kernel i →
           Resumed Q (returned u a.result) (holding after pending)) :
     KernelProgWp f S.linux W goal i Q
@@ -156,8 +157,8 @@ theorem write_wp (rdi : Param.int.truncate (u.gpr.get .rdi) = fd) (rsi : u.gpr.g
   | none => exact finish_wp (v := ⟨_, _, _⟩) r granted (post _ r)
   | some number =>
     have ⟨raised, fatal⟩ := Option.filter_eq_some_iff.1 found
-    exact incur_wp (v := ⟨_, _, _⟩) r granted
-      (by simpa [Signature.mayRaise, Raise.allows] using fatal) (dies _ raised) post
+    have which : number = SIGPIPE ∨ number = SIGXFSZ := by simpa [Signature.mayRaise, Raise.allows] using fatal
+    exact incur_wp (v := ⟨_, _, _⟩) r granted which (dies _ raised which) post
 end
 
 /-! ## Doppio's `write` -/
@@ -217,10 +218,9 @@ theorem answers_write (honest : Honest W B.thread B.descriptors waits)
     show p.m.data.regs.rsi.toBitVec.toNat ≤ _
     unfold taskSize pageBytes at *
     omega
-  refine honest.exchange (.write _ _ _) (fun a shape => ⟨shape.1, shape.2⟩) fun a _ => ⟨fun _ _ => trivial,
-    fun pending ready => ?_⟩
-  refine here.same plain entry (outcome a.result) ready.toQuiet rfl rfl ?_
-  refine ((l.noted (input' := p.input) ?_).noted (input' := p.input) ?_).holding pending
-  all_goals cases p.input <;> rfl
+  refine honest.exchange (.write _ _ _) (fun a shape => ⟨shape.1, shape.2⟩) fun a _ =>
+    ⟨fun _ raised which => goal_killed ⟨raised, which⟩, fun pending ready => ?_⟩
+  exact here.same plain entry (outcome a.result) ready.toQuiet rfl rfl
+    (((l.noted rfl fun _ => rfl).noted rfl fun _ => rfl).holding pending)
 end
 end Agree

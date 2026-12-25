@@ -286,11 +286,12 @@ theorem may_scan {n : Nat} {u : ChipResult} {v : Bits n} :
       exact ⟨f, .bind h₁ (.bind h₂ (.bind h₃ (.bind .ret h₄)))⟩
 
 /-- **The models differ.** On a processor that may clear the upper half, `bsrl %ecx, %eax` with zero
-in `ecx` and some bit set in the upper half of `rax` has an outcome that Kraken's model rules out. -/
-theorem bsr_differs [Labels] (choice : (s.config.cfg.profile .zeroScanClearsUpperHalf).admits true)
+in `ecx` and some bit set in the upper half of `rax` has an outcome that Kraken's model rules out.
+`ScanWitness.lean` has such a processor and such a state. -/
+theorem bsr_differs_on [Labels] (choice : (s.config.cfg.profile .zeroScanClearsUpperHalf).admits true)
     (h : At s late W p r x k r x) (zero : k.regs.get (.low .rcx .W32) = 0)
     (upper : 2 ^ 32 ≤ (k.regs.get64 .rax).toNat) :
-    ¬ Covers p (.bsr (.low .rax .W32) (.reg (.low .rcx .W32)))
+    ¬ CoversOn (· = s.config) p (.bsr (.low .rax .W32) (.reg (.low .rcx .W32)))
       (.bitOps (.scan .high .b32 .rax (.reg (.low .rcx)))) := by
   intro cover
   let r₁ : Regs := { r with gpr := r.gpr.set .rax (Bits.zext 64 (Bits.zext 32 (r.gpr.get .rax))) }
@@ -298,7 +299,7 @@ theorem bsr_differs [Labels] (choice : (s.config.cfg.profile .zeroScanClearsUppe
   have none : (Bits.zext 32 (r.gpr.get .rcx)).toNat = 0 := by
     rw [show r.gpr.get .rcx = _ from h.rel.gpr .rcx, low_bits]
     exact congrArg BitVec.toNat zero
-  have w := cover s late W (fun m => m.data.regs = k.regs) k r x h nofun (fun t => by
+  have w := cover s late W (fun m => m.data.regs = k.regs) k r x rfl h nofun (fun t => by
     show (MachineData.regs (if k.regs.get (.low .rcx .W32) == 0 then k else _)) = k.regs
     rw [zero]; rfl)
   have path : May s (Instr.dispatch (.bitOps (.scan .high .b32 .rax (.reg (.low .rcx))))) r ()
@@ -317,5 +318,13 @@ theorem bsr_differs [Labels] (choice : (s.config.cfg.profile .zeroScanClearsUppe
   change _ = (r.gpr.get .rax).toNat at now
   change _ ≤ (r.gpr.get .rax).toNat at upper
   omega
+
+/-- So the lemma for all processors, `Covers`, is false. -/
+theorem bsr_differs [Labels] (choice : (s.config.cfg.profile .zeroScanClearsUpperHalf).admits true)
+    (h : At s late W p r x k r x) (zero : k.regs.get (.low .rcx .W32) = 0)
+    (upper : 2 ^ 32 ≤ (k.regs.get64 .rax).toNat) :
+    ¬ Covers p (.bsr (.low .rax .W32) (.reg (.low .rcx .W32)))
+      (.bitOps (.scan .high .b32 .rax (.reg (.low .rcx)))) :=
+  fun cover => bsr_differs_on choice h zero upper fun s late W post k r x _ => cover s late W post k r x
 
 end Agree

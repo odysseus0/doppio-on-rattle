@@ -534,8 +534,7 @@ theorem Slight.ask (s : Slight B input v y) (told : ∀ trace, goal.allowed trac
     rw [same]
     exact ⟨{ s.link with }, { s.quiet with }, s.pages, s.mem⟩
   refine ⟨now.calm, fun _ _ => now, fun _ => now, fun error _ _ => ?_⟩
-  refine ⟨now.link.noted (input' := input) ?_, now.quiet, now.pages, now.mem⟩
-  cases input <;> rfl
+  refine ⟨now.link.noted rfl fun _ => rfl, now.quiet, now.pages, now.mem⟩
 
 theorem huge_steps (s : Slight B input v y) (told : ∀ trace, goal.allowed trace)
     {cause : SyscallArgs} {a size : U64} :
@@ -680,7 +679,7 @@ theorem dontneed_steps (l : Linked B input v) {cause : SyscallArgs} {a size : U6
       have : p.first + p.count - 1 + 1 < 2 ^ 35 := high
       omega
     · refine Runs.modifyMm calm (Runs.modifyMm calm (Runs.getModifyMm calm ?_))
-      exact Runs.demanded (twice_discardable l.bounded more l.grown above) 
+      exact Runs.demanded (twice_discardable l.bounded more l.grown above)
         (.inr ⟨rfl, fine, more, given⟩)
 end
 

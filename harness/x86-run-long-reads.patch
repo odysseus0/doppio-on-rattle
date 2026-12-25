@@ -1,0 +1,44 @@
+--- a/x86-run/X86Run/Run/Engine/Burst.lean
++++ b/x86-run/X86Run/Run/Engine/Burst.lean
+@@ -165,7 +165,28 @@
+       else ⟨⟨saved, .ret r, ram, tlb⟩, memo, fuel⟩
+     | v => ⟨v, memo, fuel + 1⟩
+ 
++def locateAll (space : AddressSpace) (kind : AccessKind) (la size : Nat) (rest : Loc) :
++    Option Loc :=
++  if size = 0 then some rest else
++    let part := min size ((la + size - 1) % 4096 + 1)
++    match space.lookup kind (la + size - part) with
++    | some a => locateAll space kind la (size - part) (List.range' a part ++ rest)
++    | none => none
++termination_by size
++decreasing_by omega
++
++/-- NOT IN RATTLE. In a buffer of over 16 MiB, compiled code checks every page but lists the addresses of only the
++first 16 MiB. The runner moves at most 8 MiB in a call. -/
++def locateFirst (space : AddressSpace) (kind : AccessKind) (la size : Nat) (rest : Loc) :
++    Option Loc :=
++  let most := 2 ^ 24
++  if size ≤ most then locateAll space kind la size rest
++  else if (List.range' (la / 4096) ((la + size - 1) / 4096 + 1 - la / 4096)).all fun page =>
++    (space.lookup kind (page * 4096)).isSome then locateAll space kind la most rest
++  else none
++
+ /-- The addresses of `size` bytes from `la`, found page by page and put before `rest`. -/
++@[implemented_by locateFirst]
+ def locate (space : AddressSpace) (kind : AccessKind) (la size : Nat) (rest : Loc) : Option Loc :=
+   if size = 0 then some rest else
+     let part := min size ((la + size - 1) % 4096 + 1)
+--- a/x86-run/X86Run/Run/Engine/Pick.lean
++++ b/x86-run/X86Run/Run/Engine/Pick.lean
+@@ -70,8 +70,8 @@
+   x.boot.lowestPage ≤ hint.first && x.allPages hint Option.isNone
+     && hint.disjoint (.span (x.stack.low - x.boot.guard) x.stack.low)
+ 
+-/-- The largest mapping, 16 GiB. More would be slow. -/
+-def maxMappingPages : Nat := 2 ^ 22
++/-- The largest mapping, 32 GiB (16 in Rattle). More would be slow. -/
++def maxMappingPages : Nat := 2 ^ 23
+ 
+ /-- At a free hint, in the second GiB under a low `limit`, or else up to 16 pages into the first
+ room with 64 to spare, for up to `maxMappingPages`. With no `limit` the place is fixed. -/

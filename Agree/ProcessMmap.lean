@@ -453,8 +453,7 @@ theorem mapWithin_steps (l : Linked B input v) (quiet : Quiet v.kernel B.thread)
   · exact ⟨(refused pages).1, .inl ⟨errors_small refused_errors, (refused pages).2⟩⟩
   · refine ⟨(refused pages).1, .inl ⟨errors_small refused_errors, ?_⟩⟩
     have now := (refused pages).2
-    refine ⟨now.link.noted (input' := input) ?_, now.quiet, now.pages, now.mem⟩
-    cases input <;> rfl
+    refine ⟨now.link.noted rfl fun _ => rfl, now.quiet, now.pages, now.mem⟩
 
 /-- The flags of Doppio's `mmap`: private, anonymous, not reserved. -/
 abbrev plainZeros : U64 := 16418#64

@@ -55,35 +55,130 @@ end
 
 /-! ## The record of the input, read off the trace -/
 
-/-- What the replies to `openat` and `read` have handed over: the name in the request, the number of
-the file, the bytes, and whether the last `read` gave none. -/
+/-- A file that was opened: the thread that asked, the name in its request, and the new descriptor. -/
+structure Opening where
+  thread : Nat
+  name : List Byte
+  fd : U64
+
+/-- The file that an event opens, if the event is a reply to `openat` and no error. -/
+def opening : Event interface → Option Opening
+  | .reply thread (.syscall .openat args _) a =>
+    if isErrno a.result then none
+    else some ⟨thread, match args with | _ :: .input name :: _ => name | _ => [], a.result⟩
+  | _ => none
+
+/-- The bytes that an event delivers from the file `o`, if the event is a reply to `read`, by the same thread and on the
+descriptor of `o`, and no error. The result says how many of the bytes in the reply count. -/
+def delivered (o : Opening) : Event interface → Option (List Byte)
+  | .reply thread (.syscall .read (.value fd :: _) _) a =>
+    if thread = o.thread ∧ fd = o.fd ∧ isErrno a.result = false then
+      some ((a.outputs.headD []).take a.result.toNat)
+    else none
+  | _ => none
+
+/-- What the kernel has handed over of one file: the name in the request, the descriptor, the bytes, and whether the last
+`read` gave none. -/
 structure Handed where
   name : List Byte
   fd : U64
   bytes : List Byte
   ended : Bool
 
-def Handed.next : Option Handed → Event interface → Option Handed
-  | h, .reply _ (.syscall .openat (_ :: .input name :: _) _) a =>
-    if isErrno a.result then h else some ⟨name, a.result, [], false⟩
-  | some h, .reply _ (.syscall .read _ _) a =>
-    if isErrno a.result then some h
-    else
-      let got := (a.outputs.headD []).take a.result.toNat
-      some { h with bytes := h.bytes ++ got, ended := got.isEmpty }
-  | h, _ => h
+/-- **The one file that was opened, and what was read from it.** If exactly one `openat` succeeded, these are the bytes
+that the replies to `read` on its descriptor delivered since then, in order. If none or more than one succeeded, there is
+no record. The name is the one in the request, which shows at most the first 4096 bytes of a name (`cutName`). -/
+def handed (trace : List (Event interface)) : Option Handed :=
+  match trace.filterMap opening with
+  | [o] =>
+    let parts := (trace.dropWhile fun e => (opening e).isNone).filterMap (delivered o)
+    some ⟨o.name, o.fd, parts.flatten, parts.getLast?.any List.isEmpty⟩
+  | _ => none
 
-def handed (trace : List (Event interface)) : Option Handed := trace.foldl Handed.next none
+section
+/- `handed` on small traces. `opens` is a reply to an `openat` of the name `[1]`, `gives` a reply to a `read`. -/
+private abbrev opens (fd : U64) : Event interface :=
+  .reply 0 (.syscall .openat [.value AT_FDCWD, .input [1#8], .value 0#64, .value 0#64] false) ⟨fd, [], none⟩
+private abbrev gives (fd : U64) (bytes : List Byte) : Event interface :=
+  .reply 0 (.syscall .read [.value fd, .output 9, .value 9#64] false) ⟨.ofNat 64 bytes.length, [bytes], none⟩
 
-/-- A request shows at most the first `PATH_MAX` bytes of a name. -/
+example : handed [opens (negErrno 2), gives 3 [7#8], opens 3, gives 3 [8#8], gives 4 [9#8], gives 3 [5#8, 6#8]] =
+    some ⟨[1#8], 3, [8#8, 5#8, 6#8], false⟩ := by rfl
+example : handed [opens 3, gives 3 [8#8], gives 3 []] = some ⟨[1#8], 3, [8#8], true⟩ := by rfl
+example : handed [opens 3, gives 3 [8#8], opens 4] = none := by rfl
+end
+
+/-- A request shows at most the first 4096 bytes of a name (`PATH_MAX`). -/
 def cutName (name : List UInt8) : List Byte := (name.take PATH_MAX).map (·.toBitVec)
 
-/-- Doppio's record of the input, as the trace shows it. -/
+/-- Doppio's record of the input, as the trace shows it: the name is cut. -/
 def shown (i : Input) : Handed := ⟨cutName i.name, i.fd, i.bytes.data.toList.map (·.toBitVec), i.ended⟩
 
-theorem handed_note (trace : List (Event interface)) (e : Event interface) :
-    handed (trace ++ [e]) = Handed.next (handed trace) e := by
-  simp [handed, List.foldl_append]
+/-- **The trace gives Doppio's record of the input**: no `openat` has succeeded, or one has, by this thread. -/
+def Recorded (thread : Nat) : Option Input → List (Event interface) → Prop
+  | none, trace => trace.filterMap opening = []
+  | some i, trace => trace.filterMap opening = [⟨thread, cutName i.name, i.fd⟩] ∧ handed trace = some (shown i)
+
+section
+variable {trace : List (Event interface)} {e : Event interface} {thread : Nat} {input : Option Input}
+
+theorem delivered_opening {o o' : Opening} (h : opening e = some o') : delivered o e = none := by
+  unfold opening at h
+  split at h
+  · rfl
+  · cases h
+
+/-- The first file. -/
+theorem Recorded.opens (h : Recorded thread none trace) {name : List UInt8} {fd : U64}
+    (file : opening e = some ⟨thread, cutName name, fd⟩) :
+    Recorded thread (some ⟨name, fd, .empty, false⟩) (trace ++ [e]) := by
+  have h : trace.filterMap opening = [] := h
+  have one : (trace ++ [e]).filterMap opening = [⟨thread, cutName name, fd⟩] := by
+    simp [List.filterMap_append, h, file]
+  have before : ∀ x ∈ trace, (opening x).isNone = true := fun x member =>
+    Option.isNone_iff_eq_none.2 (List.filterMap_eq_nil_iff.1 h x member)
+  refine ⟨one, ?_⟩
+  rw [handed, one]
+  simp only [List.dropWhile_append_of_pos before]
+  simp [file, delivered_opening file, shown]
+
+/-- What an event that opens no file adds to the bytes. -/
+theorem handed_next {o : Opening} (one : trace.filterMap opening = [o]) (other : opening e = none) :
+    handed (trace ++ [e]) = (handed trace).map fun h => match delivered o e with
+      | none => h
+      | some got => { h with bytes := h.bytes ++ got, ended := got.isEmpty } := by
+  have still : (trace ++ [e]).filterMap opening = [o] := by simp [List.filterMap_append, one, other]
+  have there : (trace.dropWhile fun e => (opening e).isNone).isEmpty = false := by
+    refine Bool.eq_false_iff.2 fun none => ?_
+    have whole := List.takeWhile_append_dropWhile (p := fun e => (opening e).isNone) (l := trace)
+    rw [List.isEmpty_iff.1 none, List.append_nil] at whole
+    have all := List.all_eq_true.1 (whole ▸ List.all_takeWhile (p := fun e => (opening e).isNone) (l := trace))
+    have : trace.filterMap opening = [] :=
+      List.filterMap_eq_nil_iff.2 fun x member => Option.isNone_iff_eq_none.1 (all x member)
+    exact absurd (one.symm.trans this) nofun
+  simp only [handed, still, one, List.dropWhile_append, there, List.filterMap_append, Option.map_some,
+    Bool.false_eq_true, if_false]
+  cases given : delivered o e <;> simp [given]
+
+/-- A `read` of the file. -/
+theorem Recorded.reads {i : Input} (h : Recorded thread (some i) trace) (opens : opening e = none) {got : List Byte}
+    (gives : delivered ⟨thread, cutName i.name, i.fd⟩ e = some got) :
+    (trace ++ [e]).filterMap opening = [⟨thread, cutName i.name, i.fd⟩] ∧
+      handed (trace ++ [e]) = some { shown i with bytes := (shown i).bytes ++ got, ended := got.isEmpty } := by
+  refine ⟨by simp [List.filterMap_append, h.1, opens], ?_⟩
+  rw [handed_next h.1 opens, h.2, gives]
+  rfl
+
+/-- Any other event changes nothing. -/
+theorem Recorded.quiet (h : Recorded thread input trace) (opens : opening e = none)
+    (gives : ∀ o, delivered o e = none) : Recorded thread input (trace ++ [e]) := by
+  cases input with
+  | none => exact (List.filterMap_append ..).trans (by rw [h]; simp [opens])
+  | some i =>
+    refine ⟨by simp [List.filterMap_append, h.1, opens], ?_⟩
+    rw [handed_next h.1 opens, h.2, gives]
+    rfl
+end
 
 /-! ## The goal -/
 
@@ -104,17 +199,29 @@ def Checked (args : List (List UInt8)) (i : Input) : Prop :=
         ∀ c ∈ constantsOf r.decls.toList,
           c.type ≠ .const falseName [] ∧ c.type ≠ .const emptyName []
 
-/-- **How the run may end.** A signal may end it. If it exits with status 0, then the replies in the
-trace handed over the bytes of an input that Doppio's `Soundness` accepts. `waits` says whether the
-process may wait forever for a reply. -/
+/-- **The signals that a reply may bring on the process**: SIGXFSZ if it answers `openat`, SIGPIPE or SIGXFSZ if it
+answers `write`. Rattle's Linux ignores any other signal in a reply to `openat`, `read` or `write`. -/
+def Brings (signal : Signo) : Event interface → Prop
+  | .reply _ (.syscall .openat _ _) a => a.signal = some signal ∧ signal = SIGXFSZ
+  | .reply _ (.syscall .write _ _) a => a.signal = some signal ∧ (signal = SIGPIPE ∨ signal = SIGXFSZ)
+  | _ => False
+
+/-- **How the run may end.** If it exits with status 0, then the replies in the trace handed over the bytes of an input
+that Doppio's `Soundness` accepts. A signal ends it only if the last event is a reply that brought this signal: SIGXFSZ
+with `openat`, SIGPIPE or SIGXFSZ with `write`. `waits` says whether the process may wait forever for a reply. -/
 def goal (args : List (List UInt8)) (waits : Prop) : TraceSpec interface where
   allowed _ := True
   post trace
     | .exited status => status = 0#8 →
       ∃ i, handed trace = some (shown i) ∧ Checked.{w} args i
-    | .killed _ => True
+    | .killed signal => ∃ e, trace.getLast? = some e ∧ Brings signal e
     | .replaced _ => False
   mayWait := waits
+
+/-- A reply that brings a signal may be the end. -/
+theorem goal_killed {args : List (List UInt8)} {waits : Prop} {trace : List (Event interface)} {e : Event interface}
+    {signal : Signo} (brings : Brings signal e) : (goal.{w} args waits).post (trace ++ [e]) (.killed signal) :=
+  ⟨e, List.getLast?_concat, brings⟩
 
 /-- The conclusion of `Soundness` for a run that ends in `q`. -/
 def Sound (args : List (List UInt8)) (q : Proc) (status : Nat) : Prop :=
@@ -205,7 +312,7 @@ structure Linked (B : Base f p0) (input : Option Input) (v : View interface Stat
   places : v.kernel.stack.pages = B.stack ∧ v.kernel.vdso = B.vdso
   zeros : ∀ a, v.kernel.nextFrame * pageBytes ≤ a → v.mem.get a = 0#8
   /- What has happened. -/
-  record : handed v.trace = input.map shown
+  record : Recorded B.thread input v.trace
 
 /-! ## What follows from it -/
 
@@ -357,7 +464,9 @@ theorem goal_accepts {B : Base f p0} {args : List (List UInt8)} {waits : Prop}
     simp only [BitVec.toNat_ofNat] at *
     omega
   have ⟨i, input, checked⟩ := sound.2 e
-  exact ⟨i, by rw [link.record, input]; rfl, checked⟩
+  have record := link.record
+  rw [input] at record
+  exact ⟨i, record.2, checked⟩
 end
 
 /-! ## What is assumed of the world -/

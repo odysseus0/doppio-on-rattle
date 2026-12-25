@@ -500,9 +500,9 @@ theorem openat_wp (honest : Honest W i descriptors waits)
     cases found : a.signal.filter (openatRow.mayRaise []) with
     | none => exact finish_wp ready rfl (post a after v.kernel.pending took ready)
     | some number =>
-      have ⟨_, fatal⟩ := Option.filter_eq_some_iff.1 found
-      exact incur_wp ready rfl (.inr (by simpa [Signature.mayRaise, Raise.allows] using fatal)) trivial
-        fun pending => post a after pending took
+      have ⟨raised, fatal⟩ := Option.filter_eq_some_iff.1 found
+      have which : number = SIGXFSZ := by simpa [Signature.mayRaise, Raise.allows] using fatal
+      exact incur_wp ready rfl (.inr which) (goal_killed ⟨raised, which⟩) fun pending => post a after pending took
 end
 
 /-! ## Doppio's `openat` -/
@@ -519,12 +519,7 @@ theorem Linked.unopened (l : Linked B none v) {t : FdTable} (fds : v.kernel.fds 
     Linked B none (opened v B.thread name a t) :=
   { l with
     table := let ⟨u, held, table⟩ := l.table; ⟨t, rfl, Option.some.inj (held.symm.trans fds) ▸ table⟩
-    record := by
-      show handed ((v.trace ++ [_]) ++ [_]) = _
-      rw [handed_note, handed_note, l.record]
-      show (if isErrno a.result = true then none else _) = _
-      rw [if_pos error]
-      rfl }
+    record := (l.record.quiet rfl fun _ => rfl).quiet (if_pos error) fun _ => rfl }
 
 /-- A new descriptor starts the record of the input. -/
 theorem Linked.opened (l : Linked B none v) {t : FdTable} (fds : v.kernel.fds = some t)
@@ -536,12 +531,7 @@ theorem Linked.opened (l : Linked B none v) {t : FdTable} (fds : v.kernel.fds = 
   { l with
     table := let ⟨u, held, table⟩ := l.table
       ⟨_, rfl, (Option.some.inj (held.symm.trans fds) ▸ table).gained small new kind access⟩
-    record := by
-      show handed ((v.trace ++ [_]) ++ [_]) = _
-      rw [handed_note, handed_note, l.record]
-      show (if isErrno a.result = true then none else _) = _
-      rw [if_neg (Bool.eq_false_iff.1 fine)]
-      rfl }
+    record := (l.record.quiet rfl fun _ => rfl).opens (if_neg (Bool.eq_false_iff.1 fine)) }
 
 /-- **Rattle's Linux answers `openat` as Doppio's contract admits.** -/
 theorem answers_openat (honest : Honest W B.thread B.descriptors waits) :

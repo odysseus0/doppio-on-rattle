@@ -78,6 +78,7 @@ import Agree.Reads
 import Agree.Rel
 import Agree.Rules
 import Agree.Scan
+import Agree.ScanWitness
 import Agree.Shifts
 import Agree.Stack
 

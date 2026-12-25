@@ -16,7 +16,8 @@ public import X86User.Proofs.ValidHost
 `doppio_on_linux` puts everything together: Rattle's `execve` makes a process from the bytes of Doppio's binary
 (`doppioFile`) and a command line. Whatever this process does in Rattle's model, on any processor with CMOV, is
 modelled, and it exits with status 0 only if the bytes that `read` handed over are a file that Doppio's theorem accepts.
-`doppio_correct` says the same with Rattle's own `Correct`, where calls surely answer.
+No signal but SIGPIPE and SIGXFSZ ends it (`doppio_never_crashes`). `doppio_correct` says the same with Rattle's own
+`Correct`, where calls surely answer.
 
 What is assumed: Doppio's own theorems about its binary (`DoppioProved`), how the process is launched and what the world
 does (`Conditions`). `conditions_exist` shows that `Conditions` can be met.
@@ -36,8 +37,9 @@ variable {ω : Type} {h : Host} {launch : Launch} {W : World interface ω} {wait
 
 /-- **What Doppio proves of its binary.** `sound` is its main theorem. `twoStep` is the theorem about the checker's text
 from which Doppio derives both `Soundness` and `Safety`; `layer` says where the binary holds this text (`code`, `ro`).
-In Doppio they are `sound`, `version37_two_step_own` and `binaryLayer`. `forms` is `checker_forms` in
-`Agree/Along/Binary.lean`. -/
+In Doppio they are `sound`, `version37_two_step_own` and `binaryLayer`. `forms` is no theorem of Doppio: it is our own
+check of the syntax of the checker's text, which the kernel of Lean can run (`checker_forms` in
+`Agree/Along/Binary.lean`). -/
 structure DoppioProved (code ro : Kraken.X64.Program) : Prop where
   sound : ∃ digest, Soundness.{w} binary digest
   twoStep : Strong.TwoStepStatementOf code ro
@@ -54,8 +56,8 @@ structure Conditions (h : Host) (launch : Launch) (W : World interface ω) (wait
   passes : ∀ c ∈ Sysno.exit_group :: doppioCalls, launch.seccomp.Passes c
   /-- Standard output and standard error are open. -/
   output : 1 ∈ launch.descriptors ∧ 2 ∈ launch.descriptors
-  /-- The 8 bytes below the first stack pointer are mapped. Up to 15,000 strings in the command line and the environment
-  are fine (`room_of_few`). -/
+  /-- The 8 bytes below the first stack pointer are mapped. This is so if the stack limit is at least 8 MiB and the
+  command line and the environment have at most 15,000 strings together (`room_of_few`). -/
   room : 8 ≤ launch.stackBytes
   /-- Three optional promises of Rattle about descriptors and users are not used. Without them the model allows more. -/
   loose : launch.lowestFds = false ∧ launch.fdLimit = none ∧ launch.keepsIds = false
@@ -65,9 +67,16 @@ structure Conditions (h : Host) (launch : Launch) (W : World interface ω) (wait
 
 /-! ## The theorem -/
 
-/-- **How the process may end**: by a signal, or by an exit; it never becomes another program. If the status is 0, the
-replies in the trace handed over the bytes of a file that the command line names, and Doppio's `Soundness` holds of them
-(`Checked`): con-leche accepts the declarations in them, and they have a model in every set theory. -/
+/-- **How the process may end.** It never becomes another program.
+
+* By an exit. If the status is 0, exactly one `openat` succeeded, of a file that the command line names, and Doppio's
+  `Soundness` holds of the bytes that the replies to `read` on its descriptor delivered, in order (`handed`, `Checked`):
+  con-leche accepts the declarations in them, and they have a model in every set theory.
+* By SIGPIPE or SIGXFSZ, if the last event is a reply that brought this signal: SIGXFSZ with `openat`, either with
+  `write` (`Brings`).
+
+The name in the request and the one in the command line are compared after a cut at 4096 bytes (`PATH_MAX`), as Rattle's
+requests show no more of a name. -/
 abbrev MayEnd (launch : Launch) (trace : List (Event interface)) (status : ExitStatus) : Prop :=
   (goal.{w} (arguments launch) True).post trace status
 
@@ -113,6 +122,20 @@ theorem doppio_accepts {code ro : Kraken.X64.Program} (doppio : DoppioProved.{w}
     (reached : Reachable x86Isa h.config (kernel .any scope) W s t) (zero : t.status = some (.exited 0#8)) :
     ∃ i, handed t.trace = some (shown i) ∧ Checked.{w} (arguments launch) i :=
   (doppio_on_linux doppio ready start).2.1.2 t _ reached zero rfl
+
+/-- **It never crashes.** SIGPIPE and SIGXFSZ, which a reply of the world may bring, are the only signals that ever end
+the process. So it never ends by SIGSEGV, SIGILL, SIGBUS, SIGFPE or any other. -/
+theorem doppio_never_crashes {code ro : Kraken.X64.Program} (doppio : DoppioProved.{w} code ro)
+    (ready : Conditions h launch W waits) {s t : Closed interface State ω}
+    (start : Start h W doppioFile launch s)
+    (reached : Reachable x86Isa h.config (kernel .any scope) W s t) {signal : Signo}
+    (killed : t.status = some (.killed signal)) : signal = SIGPIPE ∨ signal = SIGXFSZ := by
+  have ⟨e, _, brings⟩ := (doppio_on_linux doppio ready start).2.1.2 t _ reached killed
+  unfold Brings at brings
+  split at brings
+  · exact .inr brings.2
+  · exact brings.2
+  · exact brings.elim
 
 /-! ## Such processes exist -/
 

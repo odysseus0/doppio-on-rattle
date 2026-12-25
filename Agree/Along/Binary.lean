@@ -1,4 +1,5 @@
 import Agree.AlongSide
+import Agree.Along.Forms
 import Doppio.Bytes.Binary.Layer
 import ConLecheX86.Check.FinalTwoStepOwn
 
@@ -15,10 +16,6 @@ This file needs the whole of Doppio's proof, which takes long to build. It is in
 namespace Agree.Along
 open Doppio Doppio.Bytes Doppio.Bytes.Binary
 open ConLecheX86.Start (Proc)
-
-set_option maxRecDepth 1000000 in
-/-- The checker's text has the form that `Forms` asks. -/
-theorem checker_forms : Forms checkerCode := List.all_eq_true.mp (by decide +kernel)
 
 /-- **The hypothesis `safe` of `doppio_carried`, proved.** `Safety` has the same hypothesis on the platform. -/
 theorem doppio_safe (h64 : System.Platform.numBits = 64) {args : List (List UInt8)} {p0 : Proc}

@@ -23,5 +23,5 @@ python3 harness/gen_parts.py
 python3 harness/gen_text.py
 python3 harness/gen_accept.py
 bash harness/gen_root.sh
-objdump -d "$binary" | python3 harness/bsrl_data.py > Bsrl/Data.lean
+python3 harness/bsrl_data.py < .lake/instructions.tsv > Bsrl/Data.lean
 python3 harness/bsrl_parts.py Bsrl/Data.lean > Bsrl/Parts.lean

@@ -348,7 +348,7 @@ theorem Linked.filled {old bytes : List Byte} (l : Linked B input v) (b : Buffer
     (short : bytes.length ≤ n) {q : Request} {r : q.Reply} {readings : List Reading}
     {input' : Option Input}
     (table : ∀ t, Table B.descriptors input t → Table B.descriptors input' t)
-    (record : handed (Agree.answered v B.thread q r).trace = input'.map shown) :
+    (record : Recorded B.thread input' (Agree.answered v B.thread q r).trace) :
     Linked B input' (Agree.filled v B.thread q r a.toNat bytes readings) :=
   { l with
     table := l.table.imp fun t h => ⟨h.1, table t h.2⟩
@@ -460,21 +460,16 @@ theorem answers_read (honest : Honest W B.thread B.descriptors waits) :
     here.back plain entry outcome quiet' here.apart
       (fun s' space' footprint' => (b.mem short mapped here.apart rel space footprint space' footprint').2)
       (fun x low => store_other fun inside => Nat.not_lt.2 (b.stored short inside).1 low) link
-  have before : handed (asked v B.thread (askRead g.fd p.m.data.regs.rdx.toBitVec)).trace =
-      some (shown g) := by
-    refine (handed_note _ _).trans ?_
-    rw [l.record, isInput]
-    rfl
+  have before : Recorded B.thread p.input (asked v B.thread (askRead g.fd p.m.data.regs.rdx.toBitVec)).trace :=
+    l.record.quiet rfl fun _ => rfl
   cases error : isErrno a.result with
   | true =>
-    refine ends (fails _ ?_) (l.filled b short (fun _ h => h) ?_)
-    · have := leb_iff.1 error
-      rw [BitVec.msb_eq_decide, decide_eq_true_eq]
-      have : 2 ^ 64 - 4095 ≤ BitVec.toNat a.result := this
-      omega
-    · refine (handed_note _ _).trans ?_
-      rw [before, isInput]
-      simp [Handed.next, error]
+    refine ends (fails _ ?_) (l.filled b short (fun _ h => h)
+      (before.quiet rfl fun _ => if_neg fun fine => by simp [error] at fine))
+    have := leb_iff.1 error
+    rw [BitVec.msb_eq_decide, decide_eq_true_eq]
+    have : 2 ^ 64 - 4095 ≤ BitVec.toNat a.result := this
+    omega
   | false =>
     have most := shape.resolve_left (by simp [error])
     let got : ByteArray := ⟨((bytes.take a.result.toNat).map UInt8.ofBitVec).toArray⟩
@@ -488,11 +483,13 @@ theorem answers_read (honest : Honest W B.thread B.descriptors waits) :
     · rw [result] at outcome
       refine ends outcome (l.filled b short (fun t h => ?_) ?_)
       · exact { h with only := nofun, input := fun g' e => by cases e; exact h.input g isInput }
-      · refine (handed_note _ _).trans ?_
-        rw [before]
+      · rw [isInput] at before
+        have ⟨one, all⟩ := before.reads (e := .reply B.thread (askRead g.fd p.m.data.regs.rdx.toBitVec) a) rfl
+          (if_pos ⟨rfl, rfl, error⟩)
+        refine ⟨one, all.trans ?_⟩
         have back : got.data.toList.map (·.toBitVec) = bytes.take a.result.toNat := by
           simp [got, Function.comp_def]
-        simp [Handed.next, error, outputs, shown, ← back]
+        simp [outputs, shown, ← back]
         rfl
     · intro k small
       have small : k < a.result.toNat := by simpa [got, most] using small

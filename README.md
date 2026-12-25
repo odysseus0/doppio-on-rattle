@@ -52,7 +52,7 @@ The table of instructions takes about 20 minutes of processor time.
 
 ## Related work
 
-Doppio's authors plan to compare Kraken with Rattle's model themselves.
+Doppio's authors [say](https://leanprover.github.io/doppio) that they plan to compare Kraken with Rattle's model.
 [kraken-x86acl2-refinement](https://github.com/scaraven/kraken-x86acl2-refinement) proves Kraken against ACL2's x86isa,
 for sequential user-mode code without paging or system calls. Kraken's `KrakenSDM` compares it with Intel's manual.
 New here: chip-by-chip nondeterminism, paging and restarts, decoding of the whole binary, and Linux processes.

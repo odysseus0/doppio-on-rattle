@@ -575,9 +575,10 @@ theorem Linked.ready (l : Linked B input v) (q : Quiet v.kernel B.thread) :
 theorem Linked.holding (l : Linked B input v) (pending : List SigInfo) :
     Linked B input (holding v pending) := { l with }
 
-theorem Linked.noted {e : Event interface} {input' : Option Input} (l : Linked B input v)
-    (record : Handed.next (input.map shown) e = input.map shown) : Linked B input (v.note e) :=
-  { l with record := (handed_note _ _).trans (l.record ▸ record) }
+/-- An event that opens no file and delivers no bytes. -/
+theorem Linked.noted {e : Event interface} (l : Linked B input v) (opens : opening e = none)
+    (gives : ∀ o, delivered o e = none) : Linked B input (v.note e) :=
+  { l with record := l.record.quiet opens gives }
 
 /-- The code stays: no call changes a byte of a frame that was in use at the start. -/
 theorem Linked.code {v' : View interface State} {input' : Option Input} (l : Linked B input v)
