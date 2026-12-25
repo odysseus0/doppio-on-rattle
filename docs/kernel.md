@@ -23,7 +23,7 @@ number above every frame then in use. It also says that Doppio's start memory ha
 | `new` | any other page is readable, writable, `normal`, with a frame from `frames` up | `read`, `madvise` 4 |
 | `grown`, `loaded`, `places` | loader and stack frames lie below `frames`; stack and vDSO ranges are fixed | `madvise` 4 (pages are anonymous) |
 | `zeros` | unused frames hold zeros | `mmap`, `madvise` 4 |
-| `record` | the replies in the trace give Doppio's record of the input | `openat`, `read`, the goal |
+| `record` | the replies in the trace give Doppio's record of the input: one `openat` succeeded, and the bytes of `read` on its descriptor (`Recorded`) | `openat`, `read`, the goal |
 
 Instructions keep it (`Linked.mem`): only `zeros` speaks of memory, and unused frames have no address.
 What follows from it: `Linked.own` (a readable byte of `Own` is in a new page), `.image`, `.free`, `.anonymous`, `.code`.
@@ -42,7 +42,7 @@ come (`offers`). Nothing is assumed of the bytes that `read` gives: `goal` speak
    if the request changes the state; `incur_wp` for a signal.
 3. `finish_wp`, then `Here.same` (pages and memory unchanged) or `Here.back`.
 
-`ProcessWrite.lean` and `ProcessMadvise.lean` are complete examples. Of general use: `Here.reg` (registers at the entry),
+All five calls are proved (`ProcessWrite`, `Madvise`, `Mmap`, `Openat`, `Read`). Of general use: `Here.reg` (registers at the entry),
 `Here.held` and `Here.memory` (Doppio's memory in the kernel's), `no_wrap`, `Linked.imageBytes`, `Table.since_live`,
 `get_steps` and `contains_iff` (changes to a range of pages), `find_spec`.
 
@@ -53,34 +53,33 @@ Paths are in deps/rattle-x86/x86-user/lean/X86User/Linux.
 `onTable` (:563) → `givingFds` (Descriptors.lean:291): the request adds a call to the table (`begin`, :150), the reply
 installs the number (`giveFds`, :251; `note`, :197; `give`, :94), which must not be live → `drainThenSend`
 (Marshal.lean:409) → `sendAndReceive` (:385) → maybe SIGXFSZ (`raiseOnSelf`, Signal/Pending.lean:296).
-*Again:* `table` from `give` and `note`; `record` from the reply; the rest is unchanged. End with `Here.same`.
+*Kept:* `table` from `give` and `note`; `record` from the reply; the rest is unchanged. End with `Here.same`.
 
 **`read`**(fd, buffer, size). Row: Rows.lean:28. `pinOutputs` (Marshal.lean:248) → `onTable` →
 `readingSignals` (External/SignalRecords.lean:62), which changes only `readings` → the reply → `unmarshal` (:339),
 `scatter` (:333), `store`. No promise about the result applies to a `named` file (External/FdPromises.lean:160).
 The world may write more than the result says, also on an error; `ChangedIn` allows it.
-*Again:* the buffer lies in new pages (`Linked.own`), so frames below `frames` stay, and `zeros` by `Linked.mem`;
+*Kept:* the buffer lies in new pages (`Linked.own`), so frames below `frames` stay, and `zeros` by `Linked.mem`;
 `record` from the reply. End with `Here.back`.
 
 **`mmap`**(0, size, 3, 0x4022, _, 0). Syscalls.lean:47 → `remapping` (Mm/Remapping.lean:34) → `populating`
 (Mm/FileMap.lean:134) → `mmap` (Mm/Mmap.lean:217) → `mapAnonymous` (:146) → `mapWithin` (:110) → `allocateIn`
 (Mm/Allocator.lean:271). `AllocRequest.outcome` (Mm/Placement.lean:54) says that the pages were free and in
 user memory; `mapFresh` (Mm/Pages.lean:266) gives them the frames from `nextFrame` on. A refusal tells the world,
-which changes only the trace. *Again:* `used`, `new`, `grown` from `mapFresh`; `zeros` as `nextFrame` grows; `remapping`
+which changes only the trace. *Kept:* `used`, `new`, `grown` from `mapFresh`; `zeros` as `nextFrame` grows; `remapping`
 is emptied at the end; `Apart` since old frames are below `nextFrame`. The new bytes were not in Doppio's memory, since
 the pages were not mapped (`Here.held`). End with `Here.back`.
 
 **`madvise`** (proved, `answers_madvise`). Syscalls.lean:70 → Mm/Madvise.lean:183. Advice 14: `setAdvice` (:157)
 changes only the history of the allocator and `stack.seam` (`Slight`). Advice 4: `madviseDontneed` (:85) gives each page a
 new zero frame, twice (`startDiscard`, :73; `zeroPages`, Mm/Freed.lean:17), and makes it `normal` again (`endDiscard`);
-`discard_eq` says so. *Again:* `used`, `new`, `zeros` and `Apart`, as for `mmap`. An error may come after the change.
+`discard_eq` says so. *Kept:* `used`, `new`, `zeros` and `Apart`, as for `mmap`. An error may come after the change.
 
 **`write`**(1 or 2, bytes of the image, size) (proved, `answers_write`). Row: Rows.lean:29. As `openat` without a table
 change; SIGPIPE or SIGXFSZ may end the process. End with `Here.same`.
 
-**Start.** `linked_start`; left are the registers, `MemRel`, the code and Doppio's `Entry`. For `Base.whole` take as
-Doppio's start memory exactly the readable bytes. The launch must have 1 and 2 open and `lowestFds`, `fdLimit` and
-`keepsIds` off; these three only add promises, so no real launch is lost.
+**Start** (`ProcessEntry.lean`). Doppio's start memory is exactly the readable bytes. The launch must have 1 and 2 open
+and `lowestFds`, `fdLimit` and `keepsIds` off; these three only add promises, so no real launch is lost.
 
 ## Where the contract is not enough
 
@@ -90,11 +89,12 @@ Doppio's start memory exactly the readable bytes. The launch must have 1 and 2 o
 * `madvise` 4 names mapped bytes. `Own` also holds of the vDSO's data pages, which are mapped without rights, and
   there Rattle is undefined (`spareVdso`, Mm/Pages.lean:52). Other unmapped ranges only fail with ENOMEM.
 
-Doppio's proof knows both, but its theorems do not state them (all in deps/doppio/Doppio):
-* The only `madvise` 4 is in `ready_run` (Safe/Calls.lean:307). The range is mapped by `hr.mapped` (field `Area.mapped`,
+Doppio's proof knows both, but its theorems do not state them. `CallsStart.lean` runs Doppio's proof of its start code
+again for a step that asks for them, and `binary_safe_facts` carries them to the bytes. In deps/doppio/Doppio they are at:
+* The only `madvise` 4, in `ready_run` (Safe/Calls.lean:307). The range is mapped by `hr.mapped` (field `Area.mapped`,
   Start/State.lean:137) with `hr.whole`, and `cl_parse` unmaps nothing by `hkept` (Calls.lean:223).
-* The writes are at Safe/Fail.lean:48, 68, 87 and 299. Three lengths are constants. The one at :68 is `r15`, a constant
-  that each failure sets before `die_run`; `die_run` and `die_why` would need `0 < r15` as one more hypothesis.
+* The writes, at Safe/Fail.lean:48, 68, 87 and 299. Three lengths are constants. The one at :68 is `r15`, a constant
+  that each failure sets before `die_run`.
 
 Also: a request shows at most 4096 bytes of a name, so `goal` compares names cut there (`cutName`).
 Real Linux refuses longer ones; Rattle leaves that to the world.

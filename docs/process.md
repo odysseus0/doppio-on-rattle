@@ -1,11 +1,9 @@
 # Doppio's guarantee on Rattle's model of Linux
 
-**Goal.** Take the process that Rattle's model of `execve` makes from Doppio's binary. Every state it can reach is
-modelled. It ends only by a signal or by `exit_group`, and with status 0 only if the file it read was
-accepted and has a model. If system calls answer, it does end.
-
-**Proved** (`Agree/ProcessDoppio.lean`, `doppio_carried`): this follows from the conclusions of Doppio's two
-theorems, `Safety` and `Soundness`, given `Reads`, `Answers` and a start state in the relation `Here`.
+**Proved** (`Agree/Final.lean`, `doppio_on_linux`). Take the process that Rattle's model of `execve` makes from
+Doppio's binary. Every state it can reach is modelled. It ends only by `exit_group`, or by SIGPIPE or SIGXFSZ right
+after a reply that brought the signal. If the status is 0, exactly one `openat` succeeded, and the bytes that `read`
+delivered on its descriptor were accepted and have a model. If system calls answer, it does end.
 
 ## How it works
 
@@ -22,35 +20,37 @@ pointer. `late` is `LeftBehind`: flags that a faulting update of memory may leav
 then starts again from other flags, and `outcomes_again` shows that its outcomes are the same. This is
 why the proof uses Rattle's `Refines` and not its simpler `Program` rules, which assume unchanged flags.
 
-## What is left
+## The parts
 
-The invariant that all system calls keep is `Linked` (`Agree/ProcessKernel.lean`, see [kernel.md](kernel.md)). It
-holds of the process that Rattle's `Loaded` describes (`linked_start`).
+| Part | Where |
+|---|---|
+| Doppio's two theorems imply the result, given the parts below (`doppio_carried`) | `ProcessDoppio` |
+| Each instruction of the binary: decoding and outcomes (`reads`) | `Reads` |
+| Along the run: control is at instruction starts, `bsr` sees no zero, `ret` goes below 2^47 (`binary_safe`) | `Along*`, `Bsrl/` |
+| Along the run: `write` has a byte, `madvise` names mapped bytes (`binary_safe_facts`) | `Calls*` |
+| The invariant between calls (`Linked`, see [kernel.md](kernel.md)), and that it holds at the start | `ProcessKernel*` |
+| The calls (`answers_write`, `_madvise`, `_mmap`, `_openat`, `_read`, `_exit`) | `ProcessWrite` and so on |
+| The start: Doppio's `Entry` and the relation `Here`, from Rattle's `Loaded` (`start_entry`, `start_here`) | `ProcessEntry*` |
 
-| Part | What it needs | Difficulty |
-|---|---|---|
-| `Reads` | Proved (`reads`) | Done |
-| Side conditions of `safe` | Proved from the statement of Doppio's internal theorem (`binary_safe`), except `CallFacts` | `CallFacts`: medium |
-| `exit_group` | Proved (`Quiet.exit`, `exits_accepted`) | Done |
-| `write` | Proved (`answers_write`), given `Honest` and `CallFacts` | Done |
-| `madvise` | Proved for advice 14 and 4 (`answers_madvise`), given `CallFacts` | Done |
-| `mmap` | A place that was free, zeros in unused frames, `Apart` and `MemRel` for the larger space | Medium |
-| `openat` | The name read from memory, the new descriptor in `Table`, a signal that may end the process | Medium to hard |
-| `read` | The reply of the world is stored in the buffer and added to the record | Hard; the largest of the calls |
-| Start | `Here` from Rattle's `Loaded`: registers, command line, the 8 bytes below the stack pointer | Medium |
+"Along the run" needs more than Doppio's theorem `Safety` says. `Strong.TwoStepStatementOf`, from which Doppio derives
+`Safety`, holds for every layout of the code in memory. If some `ret` did not go back to a call, then with the code
+shifted by one byte the same run would get stuck, which that theorem excludes (`AlongTwin`). The two facts about calls come from
+Doppio's proof of its start code, run again for a stricter step (`CallsStart`).
 
-## Differences between the two models
+## Differences between the two models of Linux
+
+None of these breaks Doppio's theorem.
 
 * **The first stack slot.** `Entry` takes the 8 bytes below the first stack pointer as mapped, "or Linux
   maps them at the first access". Rattle's `Loaded` maps them if `Launch.stackBytes` is at least 8
   (`slot_mapped`). With many thousands of arguments they may be unmapped (`slot_unmapped`), and the first `call`
-  grows the stack. The theorem needs that bound, or a proof that growing the stack is harmless.
+  grows the stack. The theorem asks for that bound. A stack limit of at least 8 MiB and at most 15,000 strings are enough (`room_of_few`).
 * **`madvise`.** In words, `Safety` says that `madvise` names only memory the process mapped itself. In
   Lean it says "not mapped at the start", and the contract does not ask that the range is mapped
-  (`madvise_unmapped`). Rattle leaves advice 4 undefined if the range meets the vDSO, so `CallFacts` asks that the
-  range is mapped. Doppio's proof has this, but does not state it: `Area.mapped`, in `ready_run`
-  (`Doppio/Safe/Calls.lean:307`).
+  (`madvise_unmapped`). Rattle leaves advice 4 undefined if the range meets the vDSO. Doppio's proof knows that
+  the range is mapped, and `binary_safe_facts` brings it out.
 * **`write` of no bytes.** Rattle leaves it undefined at an address that is not a user address. Neither the contract nor
-  `kernelTouch` excludes it, so `CallFacts` does. Each of Doppio's four writes has a constant, positive length.
-* **Signals.** Doppio's contract leaves out a process that a signal ends. In Rattle, `write` and
-  `openat` may raise SIGPIPE or SIGXFSZ, so the goal must accept an end by a signal.
+  `kernelTouch` excludes it. Each of Doppio's writes has a positive length, which `binary_safe_facts` also shows.
+* **Signals.** Doppio's contract leaves out a process that a signal ends. In Rattle, `write` may raise SIGPIPE or
+  SIGXFSZ, and `openat` SIGXFSZ, so the result allows these ends and no other signal.
+* **Names.** Rattle's requests show at most 4096 bytes of a file name, so the result compares names cut there.

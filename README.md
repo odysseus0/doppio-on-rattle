@@ -1,58 +1,96 @@
 # Doppio on Rattle's x86 model
 
 [Doppio](https://github.com/leanprover/doppio) is a Lean proof checker in x86-64 assembly, with a Lean proof about
-its bytes. That proof trusts [Kraken](https://github.com/AeneasVerif/kraken)'s model of the processor and Doppio's own
-short contract for seven Linux system calls. [Rattle](https://github.com/anthropics/rattle) has a second, independent
-model: the processor chip by chip, with page tables and restarts after faults, and Linux processes on top of it.
+its bytes. That proof trusts [Kraken](https://github.com/AeneasVerif/kraken)'s model of the processor and a short
+contract for six Linux system calls. Its authors [plan](https://leanprover.github.io/doppio) to compare Kraken with the
+x86 model of [Rattle](https://github.com/anthropics/rattle): "do both models allow the same outcomes for each
+instruction Doppio uses?"
 
-This project proves in Lean that on the instructions Doppio uses, whatever Rattle's model allows, Kraken's
-allows too, and carries Doppio's guarantee over to Rattle's model. Work in progress.
+This project answers that in Lean, and carries Doppio's guarantee over to Rattle's model of the processor and of Linux.
 
-## Proved
+## The result
+
+1. **On the 62,626 instructions of Doppio's binary, every outcome that Rattle's model allows, Kraken's allows too**
+   (`reads` in `Agree/Reads.lean`), decoding included. This is the direction that a proof over Kraken needs. Two
+   conditions depend on the run, and every run of Doppio meets them (`binary_safe_facts` in `Agree/Calls.lean`).
+2. **The models differ on one instruction that Doppio uses**: 32-bit `bsr` with a zero source. Kraken keeps the
+   destination register. Rattle, for an Intel processor known only from the manual, also lets its upper half be cleared
+   (`bsr_differs_closed`). For the Intel chips that Rattle has measured, and for AMD, there is no difference. Doppio's
+   four `bsrl` never see zero, so its proof stands.
+3. **Doppio's guarantee holds in Rattle's model** (`doppio_on_linux` in `Agree/Final.lean`). Take the process that
+   Rattle's `execve` makes from `checker/bin/doppio`. If it exits with status 0, the bytes that `read` delivered from the
+   file on its command line are declarations that con-leche accepts and that have a model. No step leaves the model. Only
+   SIGPIPE or SIGXFSZ can kill it, so it never crashes.
+
+## Check it
+
+    bash check.sh
+
+It fetches both projects at pinned commits, has Lean's kernel check every proof, prints the final statement with its
+assumptions and axioms, and compares the bytes in the theorem with Doppio's binary. It took 13 minutes on a
+Linux machine with 4 cores and 15 GB of memory, and needs `git`, `patch`, `python3` and
+[elan](https://github.com/leanprover/elan). Then read `Conditions`, `MayEnd` and `doppio_on_linux` in
+[Agree/Final.lean](Agree/Final.lean), about 60 lines.
+
+## What is assumed
+
+- **Doppio's own theorems** (`DoppioProved`). `check.sh` takes them as a hypothesis, because Doppio's proof has more than
+  10,000 files. `lake build Agree.Along.Binary` puts the proof itself in their place (`doppio_on_linux_proved`); it
+  needs about 22 GB of memory and several processor hours.
+- **The launch** (`Conditions`): standard output and error are open, a seccomp filter lets the six calls pass, and 8
+  bytes below the first stack pointer are mapped (true with a stack limit of 8 MiB and up to 15,000 arguments and
+  environment strings).
+- **The outside world** (`Honest`): it answers `openat`, `read` and `write`, and does nothing else to the process. So
+  no `kill`, Ctrl-C or debugger. Nothing is assumed about the bytes that `read` gives.
+- **Rattle's model** matches real processors and Linux, which its authors test and do not prove.
+
+`conditions_exist` proves that these conditions can all be met. [docs/trust.md](docs/trust.md) compares what
+Doppio trusted before with what this theorem trusts.
+
+## What it does not say
+
+- That any run reaches status 0. That is shown by experiment: on Rattle's executable model, Doppio gives the same
+  status and output as on a real processor, for seven small files (`harness/run_on_model.sh`).
+- That Kraken allows only what Rattle allows. Only the direction that Doppio's proof needs is proved.
+- Anything about instructions or operand forms that Doppio does not use.
+
+## Where things are
 
 | What | Where |
 |---|---|
-| Each instruction family Doppio uses: every outcome in Rattle's model is one that Kraken's allows (`Covers`, `CoversWhen`) | `Agree/Instructions`, `Arithmetic`, `Shifts`, `Moves`, `Scan`, `Products`, `Stack`, `Branch` |
-| Rattle's decoder reads each of the 62,626 instructions of `checker/bin/doppio` as Doppio's decoder does, on a processor with CMOV (`text_agrees`, `startText_agrees`) | `Agree/Decode*` |
-| The two together: at every instruction of the binary, whatever Rattle's model does, Kraken's allows (`reads`). Two conditions depend on the run: a 32-bit `bsr` has a nonzero source, a `ret` goes to an address below 2^47 | `Agree/All`, `Accept*`, `Reads` |
-| Those two conditions hold in every run of the binary, and control is always at an instruction start (`binary_safe`). This takes the statement of Doppio's internal theorem `TwoStepOwnVersion37` as a hypothesis | `Agree/Along*`, `Bsrl/` |
-| The models differ on `bsr` with a zero source, 32-bit (`bsr_differs`) | `Agree/Scan` |
-| Doppio's two theorems imply the same guarantee for a process in Rattle's model of Linux, given the conditions listed in [docs/process.md](docs/process.md) (`doppio_carried`) | `Agree/ProcessDoppio` |
-| The invariant of the Linux process, which holds at its start, and the calls `write` and `madvise` ([docs/kernel.md](docs/kernel.md)) | `Agree/ProcessKernel*`, `ProcessWrite`, `ProcessMadvise` |
+| Agreement of the instructions, by family | `Agree/Instructions`, `Arithmetic`, `Shifts`, `Moves`, `Scan`, `Products`, `Stack`, `Branch` |
+| Both decoders on every instruction; the two together | `Agree/Decode*`; `Agree/All`, `Accept*`, `Reads` |
+| The `bsr` difference, and for which processors | `Agree/ScanWitness` |
+| What holds along every run: instruction starts, returns, nonzero `bsrl` sources, two facts about the calls | `Agree/Along*`, `Agree/Calls*`, `Bsrl/` |
+| Linux: the simulation, the invariant, the calls, the start | `Agree/Process*`; [docs/process.md](docs/process.md), [docs/kernel.md](docs/kernel.md) |
+| The final theorem; the same with Doppio's proof | `Agree/Final`; `Agree/Along/Binary` |
 
-The proofs use only Lean's three standard axioms (`propext`, `Classical.choice`, `Quot.sound`).
+`harness/setup.sh` writes the generated files, which are not in the repository. `harness/rattle-lean-4.37.patch` is all
+that was changed in Rattle: the Lean version, one renamed variable, two split rewrites. `witness/` has two reviews'
+experiments. `Agree/CallsStart.lean` is written from Doppio's own proof by `harness/gen_calls.py`, and several
+`Agree/Process*` files adapt lemmas of Rattle's demo; both are under the Apache License 2.0, as their headers say.
 
-## Where the models differ
+### Doppio on Rattle's executable model
 
-- **`bsr` of zero, 32-bit.** Kraken says the destination may keep its old value. Rattle also allows, on a processor
-  known only from Intel's manual, that the upper half of the 64-bit register is cleared. No processor that Rattle
-  lists by name, Intel or AMD, does that.
-- **Jumps to non-canonical addresses.** Rattle faults, Kraken does not ([known](https://github.com/AeneasVerif/kraken/issues/301)).
-  So the jump lemmas ask for a target below 2^47.
-- **The system calls**: see the end of [docs/process.md](docs/process.md).
+`harness/run_on_model.sh [FILE...]` runs the binary natively and on Rattle's `x86-run` and compares status and output.
+Each run takes about 4 minutes and 3 GB, and needs Linux 6.7 or later. `x86-run` cannot run Doppio as it is, since it
+lists every address of Doppio's 14 GiB buffer in memory. `harness/x86-run-long-reads.patch` lists the first 16 MiB
+only and allows larger mappings. No proof covers that patch. `X86_RUN` names a runner that is already built, `WORK_GIB`
+sets Doppio's `--work-gib`, and `JOBS` the number of runs at a time.
 
-## Not proved
-
-- The conditions of `doppio_carried`, listed in [docs/process.md](docs/process.md).
-- `Agree/Along/Binary.lean` puts Doppio's own proof in the place of the hypothesis of `binary_safe`. It has not been
-  compiled, since it needs Doppio's whole proof. It is not part of `lake build`.
-- Doppio's own proof was not rechecked here. Its full build needs more memory than the 15 GB machine used; the
-  hash of the binary and the build of the statement were checked.
-
-## Build
-
-    bash harness/setup.sh   # needs git, elan, python3 and objdump; fetches both projects at their pins, ports Rattle's model to Lean 4.37, writes the generated files
-    lake build
-
-`harness/rattle-lean-4.37.patch` is the whole port: toolchain files, one renamed variable, two split rewrites.
-The table of instructions takes about 20 minutes of processor time.
-`witness/` holds an independent review's checks that the statements are not empty.
-
-`Agree/ProcessLinux.lean` adapts lemmas from Rattle's `x86-demo` (Apache License 2.0); its header has the notice.
+| Input | Native | Model | Steps on the model |
+|---|---|---|---|
+| empty file; `p → q → p ∧ q` | 0; 0 | 0; 0 | 0.4 million each |
+| `1 + 1 = 2`; `0 + n = n` | 0; 0 | 0; 0 | 1.1 million each |
+| `1 + 1 = 3`; the file of `1 + 1 = 2`, cut off | 1; 1 | 1; 1 | 1.1 million; 0.4 million |
+| `Nat.gcd_comm` and all it uses (1.1 MB) | 0 | 0 | 31 million |
 
 ## Related work
 
-Doppio's authors [say](https://leanprover.github.io/doppio) that they plan to compare Kraken with Rattle's model.
-[kraken-x86acl2-refinement](https://github.com/scaraven/kraken-x86acl2-refinement) proves Kraken against ACL2's x86isa,
-for sequential user-mode code without paging or system calls. Kraken's `KrakenSDM` compares it with Intel's manual.
-New here: chip-by-chip nondeterminism, paging and restarts, decoding of the whole binary, and Linux processes.
+- [kraken-x86acl2-refinement](https://github.com/scaraven/kraken-x86acl2-refinement) proves Kraken against ACL2's
+  x86isa for sequential user code, without paging or system calls. It already names the `bsr` case.
+- Kraken's own `KrakenSDM` proves Kraken's instructions against Intel's machine-readable manual.
+- The rules for Linux processes, and the proof that they are adequate, are Rattle's.
+
+New here: a proof against a model with chip-by-chip choices, paging and restarts after faults, for a whole third-party
+binary, down to its system calls and its start.
