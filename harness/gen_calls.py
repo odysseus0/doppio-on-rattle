@@ -1,6 +1,10 @@
 """Writes Agree/CallsStart.lean: Doppio's proof about its start code (deps/doppio/Doppio/Safe), for the stricter step
 of Agree/CallsStep.lean. A declaration is taken if it speaks of the step (`STEP`); the others stay Doppio's.
-Each change is a replacement of text that must occur exactly as often as said here."""
+Each change is a replacement of text that must occur exactly as often as said here.
+
+`STEP` names the step and what Doppio defines with it. `LENGTH` asks for a length above 0 because the length of a
+`write` is a constant, or in r15, where each failure puts a constant. `INPUT` shows that the bytes `madvise` 4 names
+are those of the input (`Area.mapped`), because the parser unmaps nothing."""
 
 import pathlib
 import re
@@ -8,7 +12,6 @@ import re
 root = pathlib.Path(__file__).resolve().parent.parent
 source = root / "deps/doppio/Doppio/Safe"
 
-# The step, and what Doppio defines with it.
 STEP = re.compile(r"\b(sysStepS|Goes|Again|ArgsRead)\b")
 
 HEAD = """\
@@ -37,12 +40,10 @@ open Std Std.ExtHashMap
 open Doppio (BlockIn)
 """
 
-# The length of a `write` is a constant, or in r15, where each failure puts a constant.
 WHY = "    (hmsg : BlockIn image d.regs.r14.toBitVec d.regs.r15.toNat) :\n"
 LENGTH = "    (hmsg : BlockIn image d.regs.r14.toBitVec d.regs.r15.toNat) (some : 0 < d.regs.r15.toNat) :\n"
 REASONS = ["no_map", "bad_number", "unknown", "no_file", "no_open", "no_read", "too_large", "parse_accept",
            "no_give_back", "bad_code"]
-# The bytes that `madvise` 4 names are those of the input: `Area.mapped`; the parser unmaps nothing.
 INPUT = """(fun _ x hx =>
           mem_storeInt ((hkept x).mpr (mem_storeInt (hr.mapped x (by
             rw [← ebx', ← e13', ← pageUp_whole hwhole]; exact hx)))))"""
