@@ -38,7 +38,8 @@ It fetches both projects at pinned commits, has Lean's kernel check every proof,
 assumptions and axioms, and compares the bytes in the theorem with Doppio's binary. It took 5 minutes on a
 MacBook with an M4 Max, and takes about 15 on a Linux machine with 4 cores and 15 GB of memory. It needs `git`, `patch`,
 `python3` and [elan](https://github.com/leanprover/elan). Then read `Conditions`, `MayEnd` and `doppio_on_linux` in
-[Agree/Final.lean](Agree/Final.lean), about 60 lines.
+[Agree/Final.lean](Agree/Final.lean), about 60 lines. [docs/walkthrough.md](docs/walkthrough.md) goes from four instructions of
+Doppio to that statement in 15 minutes.
 
 ## What is assumed
 
