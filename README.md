@@ -37,7 +37,7 @@ the processor and of Linux. New here? Start with [the walkthrough](docs/walkthro
 
 It fetches both projects at pinned commits, has Lean's kernel check every proof, prints the final statement with its
 assumptions and axioms, and compares the bytes in the theorem with Doppio's binary. It took 5 minutes on a
-MacBook with an M4 Max, and takes about 15 on a Linux machine with 4 cores and 15 GB of memory. It needs `git`, `patch`,
+MacBook with an M4 Max, and 11 on a Linux machine with 4 cores and 15 GB of memory. It needs `git`, `patch`,
 `python3` and [elan](https://github.com/leanprover/elan). Then read `Conditions`, `MayEnd` and `doppio_on_linux` in
 [Agree/Final.lean](Agree/Final.lean), about 60 lines.
 
@@ -111,7 +111,7 @@ After `check.sh`, `harness/second_opinion.sh` writes the main theorems and all t
 
 | Theorems | Export | Doppio | con-leche |
 |---|---|---|---|
-| `doppio_on_linux`, `reads`, `agrees_binary` and six more | 348 MB | accepted, 75 seconds, before the cleanup of 2026-12-26 (353 MB); not repeated | accepted, 2 minutes with 5 threads on the MacBook |
+| `doppio_on_linux`, `reads`, `agrees_binary` and six more | 348 MB | accepted, 36 seconds on Linux with 4 cores and 15 GB, after the cleanup | accepted, 2 minutes with 5 threads on the MacBook |
 | `doppio_on_linux_proved`, with Doppio's own proof | 8.9 GB | not run, for lack of a large Linux machine | accepted, 5 minutes and 34 GB on the MacBook, before the cleanup; not repeated |
 
 For the second row, build `Agree.Along.Binary` first and run
