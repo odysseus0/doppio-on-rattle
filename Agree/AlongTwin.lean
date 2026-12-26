@@ -2,7 +2,7 @@ module
 
 public import Agree.AlongHome
 public import Agree.AlongLayout
-public import Agree.DecodeSweep
+public import Agree.Sweep
 import all Doppio.Start.Text
 
 /-!

@@ -23,13 +23,16 @@ variable {W : BitVec 64 → Prop} {p : Std.Rco Int64} {k : MachineData} {w : Wid
 section
 variable [Labels]
 
-/-- What an access to memory leaves open is what goes on after it, or nothing. -/
+/-- Kraken's model reads an operand and hands its value to the rest of the instruction, `ret`. `Known k read` says that
+there is such a value `v`, and then what is allowed and what is left open is what `ret v` allows and leaves open; or that
+there is none, and then Kraken's model says nothing. -/
+def Known (k : MachineData) (read : (w.type → MachineData → Effects) → Effects) : Prop :=
+  (∃ v, ∀ ret, (∀ W post, Allows W post (read ret) ↔ Allows W post (ret v k)) ∧
+    ∀ m, Leaves (read ret) m ↔ Leaves (ret v k) m) ∨
+  ∀ ret W post m, ¬ Allows W post (read ret) ∧ ¬ Leaves (read ret) m
+
 theorem load_known (addr : BitVec 64) (w : Width) (k : MachineData) :
-    (∃ v, ∀ ret : w.type → MachineData → Effects,
-      (∀ W post, Allows W post (k.load addr w ret) ↔ Allows W post (ret v k)) ∧
-      ∀ m, Leaves (k.load addr w ret) m ↔ Leaves (ret v k) m) ∨
-    ∀ (ret : w.type → MachineData → Effects) W post m,
-      ¬ Allows W post (k.load addr w ret) ∧ ¬ Leaves (k.load addr w ret) m := by
+    Known k (k.load addr w) := by
   cases e : Mem.loadInt k.dmem addr w.bytes with
   | some i =>
     refine .inl ⟨.ofInt _ i, fun ret => ?_⟩
@@ -43,21 +46,13 @@ theorem load_known (addr : BitVec 64) (w : Width) (k : MachineData) :
     split <;> simp [Allows, Leaves, e]
 
 theorem interp_known (o : RegOrMem w) (k : MachineData) (p : Std.Rco Int64) :
-    (∃ v, ∀ ret : w.type → MachineData → Effects,
-      (∀ W post, Allows W post (o.interp k p ret) ↔ Allows W post (ret v k)) ∧
-      ∀ m, Leaves (o.interp k p ret) m ↔ Leaves (ret v k) m) ∨
-    ∀ (ret : w.type → MachineData → Effects) W post m,
-      ¬ Allows W post (o.interp k p ret) ∧ ¬ Leaves (o.interp k p ret) m := by
+    Known k (o.interp k p) := by
   cases o with
   | reg g => exact .inl ⟨k.regs.get g, fun ret => ⟨fun _ _ => .rfl, fun _ => .rfl⟩⟩
   | mem e => exact load_known _ w k
 
 theorem source_known (o : Operand w) (k : MachineData) (p : Std.Rco Int64) :
-    (∃ v, ∀ ret : w.type → MachineData → Effects,
-      (∀ W post, Allows W post (o.interp k p ret) ↔ Allows W post (ret v k)) ∧
-      ∀ m, Leaves (o.interp k p ret) m ↔ Leaves (ret v k) m) ∨
-    ∀ (ret : w.type → MachineData → Effects) W post m,
-      ¬ Allows W post (o.interp k p ret) ∧ ¬ Leaves (o.interp k p ret) m := by
+    Known k (o.interp k p) := by
   cases o with
   | regOrMem o => exact interp_known o k p
   | imm v => exact .inl ⟨constant p w v, fun ret => ⟨fun _ _ => .rfl, fun _ => .rfl⟩⟩

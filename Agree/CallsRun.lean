@@ -1,5 +1,5 @@
--- The lemmas under "From Doppio" follow Doppio's proofs of `routine_runS`, `Placed.processS` and `exit_runS`
--- (Doppio/Safe/Process.lean), Apache License 2.0, changed: each step also says what its system call needs.
+-- `step_careful` follows Doppio's proof of `Placed.processS` (Doppio/Safe/Process.lean), Apache License 2.0, changed:
+-- each step also says what its system call needs.
 module
 
 public import Agree.AlongBytes
@@ -46,41 +46,16 @@ namespace Laid
 variable {Λ : Layer f code ro} {rest : Program} [W : WellFormedLayout (Start.code ++ rest)] (P : Laid Λ rest)
 include P
 
-/-! ## From Doppio -/
-
-/-- A call of a routine is three steps of the bytes. -/
+/-- A call of a routine that gets what it needs. -/
 theorem routine_careful {c : OsCall} {d : MachineData} {input : Option Input} (careful : Careful c d)
     (h : osCallS f.image (Own p0) (ArgByte args p0) (Readable f args p0) c ⟨⟨d, @entry (host rest) c⟩, input⟩
       post) :
-    Eventually (stepCareful f args p0) post ⟨⟨d, @entry (host rest) c⟩, input⟩ := by
-  obtain ⟨ht, hr, h⟩ := h
-  have hne : c ≠ .exit := fun e => by subst e; exact h
-  obtain ⟨a1, a2, hf1, hf2, -, -, more⟩ := P.routine_at c
-  obtain ⟨a3, hf3, -⟩ := more hne
-  have toBytes := fun {p : Proc} {post : Proc → Prop} =>
-    stepSafe_of_procStepS (apart_sections Λ) (fit_sections Λ) (args := args) (p0 := p0) (p := p) (post := post)
-  refine .step _ (fun q => q = ⟨⟨{ d with regs := { d.regs with
-      rax := UInt64.ofBitVec (((Int64.ofNat (Machine.sysNumber c)).toBitVec.truncate 32).zeroExtend 64) } },
-        a1⟩, input⟩)
-    ⟨toBytes ⟨_, a1, hf1, Machine.run_movEaxS _ _ _ _ rfl⟩, careful_other Λ (movEax _) hf1 fun e => nomatch e⟩ ?_
-  rintro _ rfl
-  have only : ∀ c' : OsCall, _ = Machine.sysNumber c' → c = c' :=
-    fun c' hc' => Machine.sysNumber_inj ((Machine.rax_number c).symm.trans hc')
-  refine .step _ (Eventually (stepCareful f args p0) post)
-    ⟨toBytes ⟨.syscall, a2, hf2, fun c' hc' => ?_, c, Machine.rax_number c, ?_⟩, fun {_ c'} _ hc' => ?_⟩
-    fun _ hq => hq
-  · obtain rfl := only c' hc'
-    exact touch_rax _ ht
-  · refine Machine.kernel_mono (fun res mem f' hk rcx r11 fl z => ?_) (Machine.kernel_rax _ h)
-    obtain ⟨ra, hra, hpost⟩ := hk
-    refine .step _ (fun q => q = ⟨⟨back d res mem rcx r11 fl z, ra⟩, f'⟩)
-      ⟨toBytes ⟨retq, a3, hf3, ?_⟩, careful_other Λ retq hf3 fun e => nomatch e⟩ ?_
-    · show V2.AllP _ _ (fun _ => True) _ (run retq _ a3)
-      exact Machine.run_retqS ⟨Machine.afterCall _ res mem rcx r11 fl z, a2⟩ a3 _ ra hra hr rfl
-    · rintro _ rfl
-      exact .done _ (hpost rcx r11 fl z)
-  · obtain rfl := only c' (hc'.trans (sysNumber_eq c').symm)
-    exact careful_rax _ careful
+    Eventually (stepCareful f args p0) post ⟨⟨d, @entry (host rest) c⟩, input⟩ :=
+  P.routine_steps h (fun _ at_ no _ => careful_other Λ _ at_ no)
+    (fun _ _ number _ c' _ number' => by
+      obtain rfl : c = c' := Machine.sysNumber_inj (number.symm.trans (number'.trans (sysNumber_eq c').symm))
+      exact careful_rax _ careful)
+    fun _ at_ _ _ => careful_other Λ retq at_ fun e => nomatch e
 
 /-- A checked step of the program is one of the bytes, or a few, or none. -/
 theorem step_careful {p : Proc}
@@ -120,25 +95,11 @@ theorem careful {good : ByteArray → Prop} (h64 : System.Platform.numBits = 64)
     rw [hp.pc, Λ.entry_eq, Kraken.Executable.addrOf_zero]
     exact P.base.symm
   rw [← pc] at run
-  have bytes : ∀ {Q : Proc → Prop} {q}, Eventually (@Safe.Strict.sysStepS (host rest) f.image (Own p0)
-      (ArgByte args p0) (Readable f args p0) (Writable p0)) Q q → Eventually (stepCareful f args p0) Q q := by
-    intro Q q run
-    induction run with
-    | done q h => exact .done q h
-    | step q mid now _ ih => exact eventually_trans _ _ _ _ (P.step_careful now) ih
-  refine eventually_trans _ _ _ _ (bytes run) fun q hq => ?_
+  refine eventually_trans _ _ _ _ (run_of_steps P.step_careful run) fun q hq => ?_
   obtain ⟨⟨d, pc⟩, input⟩ := q
   have at_ : pc = @entry (host rest) .exit := hq.1
   subst at_
-  obtain ⟨a1, a2, hf1, hf2, -⟩ := P.routine_at .exit
-  refine .step _ (fun q => q = ⟨⟨{ d with regs := { d.regs with
-      rax := UInt64.ofBitVec (((Int64.ofNat (Machine.sysNumber .exit)).toBitVec.truncate 32).zeroExtend 64) } },
-        a1⟩, input⟩)
-    ⟨stepSafe_of_procStepS (apart_sections Λ) (fit_sections Λ) ⟨_, a1, hf1, Machine.run_movEaxS _ _ _ _ rfl⟩,
-      careful_other Λ (movEax _) hf1 fun e => nomatch e⟩ ?_
-  rintro _ rfl
-  exact .done _ ⟨_, exits_of_machine (apart_sections Λ) (fit_sections Λ)
-    ⟨⟨a2, hf2⟩, Machine.rax_number .exit, rfl⟩⟩
+  exact eventually_trans _ _ _ _ (P.exit_step fun _ at_ no _ => careful_other Λ _ at_ no) fun q h => .done q h.2
 
 end Laid
 end Agree.Along

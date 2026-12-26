@@ -1,6 +1,7 @@
 module
 
 public import Agree.AlongMoves
+public import Agree.DoppioStep
 
 /-!
 # Every return is to an address after a call
@@ -18,68 +19,6 @@ open Kraken.X64
 open ConLecheX86.Check ConLecheX86.Start
 open ConLecheX86.Start.Safe (AllS stepS osCallS sysStepS touch)
 open Doppio (BlockIn)
-
-/-! ## The kernel's part, seen from many sides -/
-
-theorem cstr_unique {m : DataMem} {p : BitVec 64} {s t : List UInt8} (h : CStr m p s) (h' : CStr m p t) : s = t := by
-  have length : ∀ {s t : List UInt8}, CStr m p s → CStr m p t → t.length ≤ s.length := by
-    intro s t h h'
-    refine Nat.le_of_not_lt fun more => h'.2.1 ?_
-    have a := h.1 s.length (by simp)
-    have b := h'.1 s.length (by simp; omega)
-    rw [a] at b
-    have e : (0 : UInt8) = t[s.length] := by simpa [List.getElem_append, more] using Option.some.inj b
-    exact e ▸ List.getElem_mem more
-  have same : s.length = t.length := Nat.le_antisymm (length h' h) (length h h')
-  refine List.ext_getElem same fun i a b => ?_
-  have x := h.1 i (by simp; omega)
-  have y := h'.1 i (by simp; omega)
-  rw [x] at y
-  simpa [List.getElem_append, a, b] using Option.some.inj y
-
-theorem kernel_all {ι : Sort _} {image : Nat → Prop} {c : OsCall} {t : MachineData} {input : Option Input}
-    {P : BitVec 64 → DataMem → Option Input → Prop} {Q : ι → BitVec 64 → DataMem → Option Input → Prop}
-    (h : kernel image c t input P) (h' : ∀ j, kernel image c t input (Q j)) :
-    kernel image c t input fun a m i => P a m i ∧ ∀ j, Q j a m i := by
-  cases c with
-  | openat =>
-    obtain ⟨e, d, x, s, name, fails, opens⟩ := h
-    have k : ∀ j, (∀ res : BitVec 64, res.msb = true → Q j res t.dmem none) ∧
-        ∀ fd : BitVec 64, fd.msb = false → Q j fd t.dmem (some ⟨s, fd, .empty, false⟩) := by
-      intro j
-      obtain ⟨-, -, -, s', name', fails', opens'⟩ := h' j
-      cases cstr_unique name name'
-      exact ⟨fails', opens'⟩
-    exact ⟨e, d, x, s, name, fun r n => ⟨fails r n, fun j => (k j).1 r n⟩,
-      fun r n => ⟨opens r n, fun j => (k j).2 r n⟩⟩
-  | read =>
-    obtain ⟨f, e, d, x, m, k⟩ := h
-    have k' : ∀ j, ∀ mem : DataMem, ChangedIn t.dmem t.regs.rsi.toBitVec t.regs.rdx.toNat mem →
-        (∀ res : BitVec 64, res.msb = true → Q j res mem input) ∧
-        (∀ bs : ByteArray, bs.size ≤ t.regs.rdx.toNat → HasAt mem t.regs.rsi.toBitVec bs.data.toList →
-          Q j (BitVec.ofNat 64 bs.size) mem (some ⟨f.name, f.fd, f.bytes ++ bs, bs.isEmpty⟩)) := by
-      intro j
-      obtain ⟨f', e', -, -, -, k'⟩ := h' j
-      cases Option.some.inj (e.symm.trans e')
-      exact k'
-    exact ⟨f, e, d, x, m, fun mem ch => ⟨fun r n => ⟨(k mem ch).1 r n, fun j => (k' j mem ch).1 r n⟩,
-      fun bs small at_ => ⟨(k mem ch).2 bs small at_, fun j => (k' j mem ch).2 bs small at_⟩⟩⟩
-  | mmap =>
-    obtain ⟨a, b, c, d, fails, maps⟩ := h
-    exact ⟨a, b, c, d, fun r n => ⟨fails r n, fun j => (h' j).2.2.2.2.1 r n⟩,
-      fun r n => ⟨maps r n, fun j => (h' j).2.2.2.2.2 r n⟩⟩
-  | madvise =>
-    rcases h with ⟨e, k⟩ | ⟨e, k⟩
-    · refine .inl ⟨e, fun r => ⟨k r, fun j => ?_⟩⟩
-      rcases h' j with ⟨e', k'⟩ | ⟨e', k'⟩
-      · exact k' r
-      · rw [e] at e'; exact absurd e' (by decide)
-    · refine .inr ⟨e, fun r m ch => ⟨k r m ch, fun j => ?_⟩⟩
-      rcases h' j with ⟨e', k'⟩ | ⟨e', k'⟩
-      · rw [e] at e'; exact absurd e' (by decide)
-      · exact k' r m ch
-  | write => exact fun r => ⟨h r, fun j => h' j r⟩
-  | exit => exact h
 
 theorem retAddr_unique {t : MachineData} {a b : Int64} (h : RetAddr t a) (h' : RetAddr t b) : a = b := by
   obtain ⟨v, e, rfl⟩ := h

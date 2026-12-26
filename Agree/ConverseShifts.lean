@@ -72,9 +72,9 @@ theorem shift_leaves {op : PlainShift} {g : Kraken.X64.Reg w} {c : ShiftCountExp
         fun one => overflow (beq_iff_eq.2 one)⟩, left⟩
   obtain ⟨rest, left, use⟩ := start
   by_cases zero : n = 0
-  · rw [if_pos (by simp [zero])] at left
+  · rw [ite_eq_left (by simp [zero])] at left
     exact .inl ⟨zero, left⟩
-  · rw [if_neg (by simp [zero])] at left
+  · rw [ite_eq_right (by simp [zero])] at left
     exact .inr ⟨zero, use left⟩
 
 theorem flags_sets {op : PlainShift} {old : Flags} {a : w.type} {n : Nat} {direct l : Bool} (pos : n ≠ 0)
@@ -87,7 +87,7 @@ theorem flags_sets {op : PlainShift} {old : Flags} {a : w.type} {n : Nat} {direc
   have carry {x : BitVec w.bits} : op.op.carry a x n = shiftCarry op a n :=
     shift_carry pos (.inl small) (by omega)
   have overflow : n = 1 → (Bits.msb a != Bits.msb (shiftValue op a n)) = shiftOverflow op a n := by
-    rintro rfl; exact shift_overflow wide
+    rintro rfl; exact shift_overflow
   cases op with
   | sar =>
     obtain rfl := free rfl

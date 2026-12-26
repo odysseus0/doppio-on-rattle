@@ -33,7 +33,7 @@ theorem Held.moveStack (h : Held s W p r₀ x₀ k r x) {d v : BitVec 64}
   rw [Table.get_set, get_set64, rsp, e, ← h.rel.gpr b]
   by_cases eq : b = .rsp
   · subst eq; simp [gpr]
-  · rw [if_neg eq, if_neg fun e => eq (gpr_injective _ _ (by simpa [gpr] using e))]
+  · rw [ite_eq_right eq, ite_eq_right fun e => eq (gpr_injective _ _ (by simpa [gpr] using e))]
     rfl
 
 /-- A slot of the stack, `d` bytes above the stack pointer. -/

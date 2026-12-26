@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 module
 
-public import Agree.ProcessKernelCalls
+public import Agree.ProcessDescriptors
 
 /-!
 # `openat`
@@ -20,85 +20,9 @@ open Kraken.X64 (MachineData StatusFlags)
 open Doppio (Writable sysNumber kernelTouch noLabels)
 open ConLecheX86.Start (Proc OsCall Input kernel CStr)
 
-/-! ## The table of descriptors -/
-
-section
-variable {descriptors : List Nat} {input : Option Input} {t : FdTable} {x y : State} {i n : Nat}
-  {file : FdInfo}
-
-/-- The call of thread `i` that will return a new descriptor, with nothing else under way. -/
-def openingCall (i : Nat) (slots : FdSlots) : FdCall := ⟨i, .returns, 1, 0, slots, .const 0⟩
-
-/-- The table while that call is under way. -/
-def begun (i : Nat) (t : FdTable) : FdTable := { t with calls := [openingCall i t.slots] }
-
-/-- The table with a new file at the number `n`. -/
-def gained (n : Nat) (file : FdInfo) (t : FdTable) : FdTable :=
-  { FdTable.note (n, file) t with slots := t.slots.set n .live }
-
-/-- The request puts the call in the table. -/
-theorem begin_idle (idle : t.calls = []) : FdTable.begin i .returns 1 t = begun i t := by
-  simp [FdTable.begin, idle, begun, openingCall, FdWork.firstSeen]
-
-/-- The reply takes it out again. -/
-theorem finish_begun (idle : t.calls = []) : FdTable.finish i (begun i t) = t := by
-  cases t
-  simp only at idle
-  simp [FdTable.finish, begun, openingCall, idle]
-
-/-- The new number was not live, and it is all that changes in the table. -/
-theorem giveAll_begun (idle : t.calls = [] ∧ t.reused = []) (small : n < 2 ^ 31) :
-    (FdTable.note (n, file) (begun i t)).giveAll i (2 ^ 31) [n] =
-      if t.slots.get n = .live then none else some (gained n file t) := by
-  obtain ⟨slots, calls, reused, files⟩ := t
-  obtain ⟨rfl, rfl⟩ := idle
-  have none' : n - 2 ^ 31 = 0 := by omega
-  by_cases live : slots.get n = .live
-  · simp [FdTable.giveAll, FdTable.give, FdTable.call, FdTable.note, begun, openingCall, passesOver, none',
-      FdCall.lost, live, FdTable.mayBeClosed, FdTable.closers, FdCall.closes]
-  · simp [FdTable.giveAll, FdTable.give, FdTable.call, FdTable.note, begun, openingCall, passesOver, none',
-      FdCall.lost, live, FdTable.finish, FdTable.install, FdTable.touch, FdTable.changeAll, gained]
-
-/-- **The reply to `openat`**: an error leaves the table as it was before the call, and a number must
-be new and below 2 ^ 31. -/
-theorem giveFds_begun (fds : x.fds = some (begun i t)) (idle : t.calls = [] ∧ t.reused = [])
-    (loose : x.lowestFds = false ∧ x.fdLimit = none) :
-    giveFds i 0 [] x = some { x with fds := some t } ∧
-      giveFds i 0 [(n, file)] x = if n < 2 ^ 31 ∧ t.slots.get n ≠ .live then
-        some { x with fds := some (gained n file t) } else none := by
-  constructor
-  · simp [giveFds, tryOnFds, fds, FdTable.giveAll, finish_begun idle.1]
-  · by_cases small : n < 2 ^ 31
-    · have given : FdTable.giveAll i 2147483648 [n] _ = _ :=
-        giveAll_begun (i := i) (file := file) idle small
-      have big : ¬ 2 ^ 31 ≤ n := by omega
-      simp only [giveFds, tryOnFds, fds, loose.1, loose.2, List.map_cons, List.map_nil, List.foldr_cons,
-        List.foldr_nil, given]
-      by_cases live : t.slots.get n = .live <;> simp [given, live, small, big]
-    · have big : 2 ^ 31 ≤ n := by omega
-      simp [giveFds, small, big]
-
-/-- The file at the new number is the one that the call says, for nobody else was at the table. -/
-theorem installed_begun (fds : x.fds = some (begun i t)) :
-    x.installed i (some t) n file = (n, file) := by
-  obtain ⟨info, access, mark⟩ := file
-  cases mark <;> simp [State.installed, fds, FdTable.installed, FdTable.displaced, begun, openingCall,
-    FdTable.call, FdCall.lost, FdCall.installsEarly]
-
-/-- The table after a successful `openat`. -/
-theorem Table.gained {fd : BitVec 64} {name : List UInt8} (h : Table descriptors none t)
-    (small : fd.toNat < 2 ^ 31) (new : t.slots.get fd.toNat ≠ .live) (kind : file.kind = some .named)
-    (access : file.access = some O_RDONLY) :
-    Table descriptors (some ⟨name, fd, .empty, false⟩) (Agree.gained fd.toNat file t) := by
-  have others : ∀ n, n = 1 ∨ n = 2 → n ≠ fd.toNat := fun n which e =>
-    new (e ▸ (h.output n which).1)
-  refine ⟨h.idle, nofun, fun n which => ?_, ?_⟩
-  · have := h.output n which
-    simpa [Agree.gained, FdTable.note, Table.get_set', others n which] using this
-  · rintro _ ⟨⟩
-    simp [Agree.gained, FdTable.note, Table.get_set', small, kind, access]
-
-end
+/-- The four arguments of Doppio's `openat` for a name at `start`: the current directory, the name, for reading, and no
+mode. -/
+local notation "⟪" start "⟫" => [AT_FDCWD, start, 0#64, 0#64]
 
 /-! ## The name -/
 
@@ -175,7 +99,7 @@ abbrev openatRow : Signature :=
 /-- Rattle clears the mode, the fourth argument, since no file is made. -/
 theorem openat_eq {start : U64} (rdi : Param.int.truncate (u.gpr.get .rdi) = AT_FDCWD)
     (rsi : u.gpr.get .rsi = start) (rdx : u.gpr.get .rdx = 0#64) :
-    ∃ registers, openatRow.words registers = [AT_FDCWD, start, 0#64, 0#64] ∧
+    ∃ registers, openatRow.words registers = ⟪start⟫ ∧
     doSyscall .any S i u .openat = (openatRow.perform i registers).bind ofWord := by
   refine ⟨(syscallArgs u).set 3 0#64, ?_, ?_⟩
   · simp only [syscallArgs, List.map_cons, rsi, rdx, List.set, Signature.words, List.zip,
@@ -188,12 +112,12 @@ theorem openat_eq {start : U64} (rdi : Param.int.truncate (u.gpr.get .rdi) = AT_
 
 /-- The buffers do not fault, since the first byte of the name can be read. -/
 theorem openat_perform {registers : List U64} {start : U64} {k : U64 → M UserRegs}
-    (words : openatRow.words registers = [AT_FDCWD, start, 0#64, 0#64]) (some' : start ≠ 0#64)
+    (words : openatRow.words registers = ⟪start⟫)
     (first : (v.kernel.space.lookup .read start.toNat).isSome)
     (rest : KernelProgWp f S.linux W goal i Q
-      ((openatRow.invoke i v.kernel [AT_FDCWD, start, 0#64, 0#64]
-        (openatRow.result.allows [AT_FDCWD, start, 0#64, 0#64])
-        (marshalArg [AT_FDCWD, start, 0#64, 0#64])).bind k) [] v) :
+      ((openatRow.invoke i v.kernel ⟪start⟫
+        (openatRow.result.allows ⟪start⟫)
+        (marshalArg ⟪start⟫)).bind k) [] v) :
     KernelProgWp f S.linux W goal i Q ((openatRow.perform i registers).bind k) [] v := by
   refine get_wp rfl ?_
   simp only [words]
@@ -202,12 +126,12 @@ theorem openat_perform {registers : List U64} {start : U64} {k : U64 → M UserR
       rw [Option.isNone_eq_false_iff]
       exact first
     simp [MmState.bufferMustFault, MmState.mustFault, there]
-  have quiet : (openatRow.params.zip [AT_FDCWD, start, 0#64, 0#64]).any
-      (v.kernel.argMustFault [AT_FDCWD, start, 0#64, 0#64]) = false := by
+  have quiet : (openatRow.params.zip ⟪start⟫).any
+      (v.kernel.argMustFault ⟪start⟫) = false := by
     simp [State.argMustFault, Param.buffer, Signature.dirFd, Signature.lateFd, good]
     simp [MmState.bufferMustFault]
   simp only [KernelProg.bind]
-  erw [if_neg (Bool.eq_false_iff.1 quiet)]
+  erw [ite_eq_right (Bool.eq_false_iff.1 quiet)]
   exact rest
 
 /-- The new descriptors that a reply shows. -/
@@ -220,11 +144,11 @@ def openatArgs (name : List Byte) : List Marshalled :=
 
 /-- Reading the arguments is reading the name. -/
 theorem openat_args {start : U64} (some' : start ≠ 0#64) :
-    mapM (marshalArg [AT_FDCWD, start, 0#64, 0#64])
-      (openatRow.params.zip [AT_FDCWD, start, 0#64, 0#64]) =
+    mapM (marshalArg ⟪start⟫)
+      (openatRow.params.zip ⟪start⟫) =
         (pinString start [] PATH_MAX).bind fun name => .ret (openatArgs name) := by
   have null : (start == 0#64) = false := by simpa using some'
-  have name : marshalArg [AT_FDCWD, start, 0#64, 0#64] (.cString, start) =
+  have name : marshalArg ⟪start⟫ (.cString, start) =
       (pinString start [] PATH_MAX).bind fun name => .ret (.plain (.input name)) := by
     rw [marshalArg, Param.isNull, null, Bool.and_false]
     rfl
@@ -236,12 +160,12 @@ theorem openat_args {start : U64} (some' : start ≠ 0#64) :
 directory, so only the table is kept. -/
 theorem openat_table {x : State} {start : U64} {name : List Byte} {c : M SyscallReply}
     (loose : x.lowestFds = false) (users : x.keepsIds = false) :
-    openatRow.onTable i x [AT_FDCWD, start, 0#64, 0#64] (openatArgs name)
-      (attrsAround i x .openat [AT_FDCWD, start, 0#64, 0#64] (openatArgs name) c) =
+    openatRow.onTable i x ⟪start⟫ (openatArgs name)
+      (attrsAround i x .openat ⟪start⟫ (openatArgs name) c) =
         givingFds i .returns 1 0 x.fds
-          (newFd (leadingWord [AT_FDCWD, start, 0#64, 0#64] (openatArgs name)) (.opened 2)
+          (newFd (leadingWord ⟪start⟫ (openatArgs name)) (.opened 2)
             (.ifFlag 2 O_CLOEXEC)) newNumbers c := by
-  have attrs : attrsAround i x .openat [AT_FDCWD, start, 0#64, 0#64] (openatArgs name) c = c := by
+  have attrs : attrsAround i x .openat ⟪start⟫ (openatArgs name) c = c := by
     simp [attrsAround, users]
   have away : ∀ y : State, y.fdInfo (AT_FDCWD.toNat) = .unknown := by
     intro y
@@ -249,12 +173,12 @@ theorem openat_table {x : State} {start : U64} {name : List Byte} {c : M Syscall
     rw [State.fdInfo, closed]
     rfl
   rw [attrs]
-  simp only [Signature.onTable, Signature.onFiles, loose, Bool.not_false, Bool.true_or, if_true,
+  simp only [Signature.onTable, Signature.onFiles, loose, Bool.not_false, Bool.true_or, ite_true,
     FdUse.around, Option.map_none, Option.getD_none]
-  rw [keepingPromises, if_pos]
+  rw [keepingPromises, ite_eq_left]
   · rfl
   · generalize x.since i x.fds = y
-    have none' : ∀ excused, openatRow.fdPromises y [AT_FDCWD, start, 0#64, 0#64]
+    have none' : ∀ excused, openatRow.fdPromises y ⟪start⟫
         ((openatArgs name).map (·.arg.contents)) excused = [] := by
       intro excused
       have bad : y.goodFd AT_FDCWD.toNat .start = false := by
@@ -263,10 +187,10 @@ theorem openat_table {x : State} {start : U64} {name : List Byte} {c : M Syscall
       simp [Signature.fdPromises, Signature.dirFd, Signature.lateFd, Param.fdRefusal, Param.goodFd,
         -BitVec.toNat_ofNat, bad, FdUse.closesOne, Signature.success]
     have still : ∀ apart, Signature.transferPromises y openatRow
-        (argNat [AT_FDCWD, start, 0#64, 0#64] 0) apart = [] := by
+        (argNat ⟪start⟫ 0) apart = [] := by
       intro apart
       rw [Signature.transferPromises]
-      simp only [show argNat [AT_FDCWD, start, 0#64, 0#64] 0 = AT_FDCWD.toNat from rfl, away]
+      simp only [show argNat ⟪start⟫ 0 = AT_FDCWD.toNat from rfl, away]
       rfl
     rw [none', still]
     rfl
@@ -274,19 +198,19 @@ theorem openat_table {x : State} {start : U64} {name : List Byte} {c : M Syscall
 /-- The call once its name is read. No promise about descriptors applies. -/
 theorem openat_invoke {x : State} {start : U64} {allowed : U64 → Bool} {k : U64 → M UserRegs}
     (some' : start ≠ 0#64) (loose : x.lowestFds = false) (users : x.keepsIds = false) :
-    ∃ refusals : List Errno, (openatRow.invoke i x [AT_FDCWD, start, 0#64, 0#64] allowed
-      (marshalArg [AT_FDCWD, start, 0#64, 0#64])).bind k =
+    ∃ refusals : List Errno, (openatRow.invoke i x ⟪start⟫ allowed
+      (marshalArg ⟪start⟫)).bind k =
     (pinString start [] PATH_MAX).bind fun name => unpinReads.bind fun _ =>
       ((givingFds i .returns 1 0 x.fds
-          (newFd (leadingWord [AT_FDCWD, start, 0#64, 0#64] (openatArgs name)) (.opened 2)
+          (newFd (leadingWord ⟪start⟫ (openatArgs name)) (.opened 2)
             (.ifFlag 2 O_CLOEXEC)) newNumbers
           (drainThenSend i openatRow (fun result =>
-            openatRow.admits [AT_FDCWD, start, 0#64, 0#64] (openatArgs name) allowed result
+            openatRow.admits ⟪start⟫ (openatArgs name) allowed result
               || isRefusal refusals result) (openatArgs name))).bind
         fun a => (forM (raiseOnSelf i none) (a.signal.filter (openatRow.mayRaise [])).toList).bind
           fun _ => k a.result) := by
-  refine ⟨if ((openatRow.params.zip [AT_FDCWD, start, 0#64, 0#64]).any fun y =>
-    x.unreached (y.1.buffer [AT_FDCWD, start, 0#64, 0#64] y.2)) = true then EFAULT :: x.refusals
+  refine ⟨if ((openatRow.params.zip ⟪start⟫).any fun y =>
+    x.unreached (y.1.buffer ⟪start⟫ y.2)) = true then EFAULT :: x.refusals
       else x.refusals, ?_⟩
   rw [Signature.invoke]
   show ((mapM _ _).bind _).bind _ = _
@@ -321,8 +245,8 @@ theorem openat_sends {old : Option FdTable} {new : State → Nat → FdInfo} {fi
       ((givingFds i .returns 1 0 old new newNumbers (drainThenSend i openatRow fits lent)).bind k) pins
         v := by
   refine get_wp granted ?_
-  simp only [KernelProg.bind, r.singleThreaded, r.stores.1, Bool.not_false, Bool.and_true, if_true]
-  refine change_wp (if_pos (beq_iff_eq.2 r.single)) ⟨granted, id⟩ ?_
+  simp only [KernelProg.bind, r.singleThreaded, r.stores.1, Bool.not_false, Bool.and_true, ite_true]
+  refine change_wp (ite_eq_left (beq_iff_eq.2 r.single)) ⟨granted, id⟩ ?_
   simp only [KernelProg.bind, r.uncut]
   exact rest (askInterrupted i .openat fits lent)
 end
@@ -347,13 +271,13 @@ theorem takeReply_begun (fds : y.fds = some (begun i t)) (idle : t.calls = [] �
 
 /-- Any error, or a number below 2 ^ 31. -/
 theorem openat_fits {result : U64} :
-    (openatRow.admits [AT_FDCWD, start, 0#64, 0#64] (openatArgs name)
-      (openatRow.result.allows [AT_FDCWD, start, 0#64, 0#64]) result
+    (openatRow.admits ⟪start⟫ (openatArgs name)
+      (openatRow.result.allows ⟪start⟫) result
         || isRefusal refusals result) = true ↔ isErrno result = true ∨ result.toNat < 2 ^ 31 := by
-  have all : openatRow.admits [AT_FDCWD, start, 0#64, 0#64] (openatArgs name)
-      (openatRow.result.allows [AT_FDCWD, start, 0#64, 0#64]) result =
+  have all : openatRow.admits ⟪start⟫ (openatArgs name)
+      (openatRow.result.allows ⟪start⟫) result =
         (isErrno result || result.toNat <ᵇ 2 ^ 31) := by
-    have none' : openatRow.refusals [AT_FDCWD, start, 0#64, 0#64] ((openatArgs name).map (·.arg)) =
+    have none' : openatRow.refusals ⟪start⟫ ((openatArgs name).map (·.arg)) =
         [] := by
       simp [Signature.refusals, Signature.dirFd, Signature.lateFd, openatArgs, Param.refusals,
         Param.lacks, Param.needs]
@@ -366,16 +290,16 @@ theorem openat_fits {result : U64} :
 theorem openat_takes (fds : y.fds = some (begun i t)) (idle : t.calls = [] ∧ t.reused = [])
     (loose : y.lowestFds = false ∧ y.fdLimit = none) :
     (admitIf (wellFormedReply (fun result =>
-        openatRow.admits [AT_FDCWD, start, 0#64, 0#64] (openatArgs name)
-          (openatRow.result.allows [AT_FDCWD, start, 0#64, 0#64]) result
+        openatRow.admits ⟪start⟫ (openatArgs name)
+          (openatRow.result.allows ⟪start⟫) result
             || isRefusal refusals result) (openatArgs name)) a y).bind
       (orRefusal (takeReply i (some t) new) a) = some x ↔
     a.outputs = [] ∧ (isErrno a.result = true ∧ x = { y with fds := some t } ∨
       isErrno a.result = false ∧ a.result.toNat < 2 ^ 31 ∧ t.slots.get a.result.toNat ≠ .live ∧
         x = { y with fds := some (gained a.result.toNat (new (y.since i (some t)) 0) t) }) := by
   have formed : wellFormedReply (fun result =>
-        openatRow.admits [AT_FDCWD, start, 0#64, 0#64] (openatArgs name)
-          (openatRow.result.allows [AT_FDCWD, start, 0#64, 0#64]) result
+        openatRow.admits ⟪start⟫ (openatArgs name)
+          (openatRow.result.allows ⟪start⟫) result
             || isRefusal refusals result) (openatArgs name) a = true ↔
       a.outputs = [] ∧ (isErrno a.result = true ∨ a.result.toNat < 2 ^ 31) := by
     rw [← openat_fits (start := start) (name := name) (refusals := refusals)]
@@ -387,7 +311,7 @@ theorem openat_takes (fds : y.fds = some (begun i t)) (idle : t.calls = [] ∧ t
     cases e : isErrno a.result
     · have never : ¬ (fun b => y.refuses b.result && b.outputs.all (·.isEmpty)) a = true := by
         simp [State.refuses, isRefusal, e]
-      rw [admitIf, if_neg never, Option.or_none]
+      rw [admitIf, ite_eq_right never, Option.or_none]
     · rfl
   rw [Option.bind_eq_some_iff]
   simp only [admitIf_some, formed]
@@ -402,9 +326,9 @@ theorem openat_takes (fds : y.fds = some (begun i t)) (idle : t.calls = [] ∧ t
         exact .inr ⟨Bool.eq_false_iff.2 fine, possible.1, possible.2, (Option.some.inj h).symm⟩
       · exact nomatch h
   · rintro ⟨none', ⟨error, rfl⟩ | ⟨fine, small, new, rfl⟩⟩
-    · exact ⟨y, ⟨⟨none', .inl error⟩, rfl⟩, by rw [judged, taken, if_pos error]⟩
+    · exact ⟨y, ⟨⟨none', .inl error⟩, rfl⟩, by rw [judged, taken, ite_eq_left error]⟩
     · exact ⟨y, ⟨⟨none', .inr small⟩, rfl⟩, by
-        rw [judged, taken, if_neg (Bool.eq_false_iff.1 fine), if_pos ⟨small, new⟩]⟩
+        rw [judged, taken, ite_eq_right (Bool.eq_false_iff.1 fine), ite_eq_left ⟨small, new⟩]⟩
 
 end
 
@@ -454,9 +378,9 @@ theorem openat_wp (honest : Honest W i descriptors waits)
   rw [BitVec.add_zero] at found
   have ⟨registers, words, call⟩ := openat_eq (S := S) (i := i) rdi rsi rdx
   rw [call]
-  refine toWord_wp (openat_perform words some' (Option.isSome_of_eq_some found) ?_)
+  refine toWord_wp (openat_perform words (Option.isSome_of_eq_some found) ?_)
   have ⟨refusals, call⟩ := openat_invoke (i := i) (x := v.kernel)
-    (allowed := openatRow.result.allows [AT_FDCWD, start, 0#64, 0#64])
+    (allowed := openatRow.result.allows ⟪start⟫)
     (k := syscallReturn i u) some' loose.1 loose.2.2
   rw [call]
   refine pinString_wp (bytes := name.map (·.toBitVec)) (fun member => ?_) held nofun fun pins reads => ?_
@@ -471,7 +395,7 @@ theorem openat_wp (honest : Honest W i descriptors waits)
     simp only [onFds, fds, Option.map_some, begin_idle table.idle.1]
   have takes := fun a x => openat_takes (x := x) (a := a) (name := cutName name) (start := start)
     (refusals := refusals) (y := { v.kernel with fds := some (begun i t) })
-    (new := newFd (leadingWord [AT_FDCWD, start, 0#64, 0#64] (openatArgs (cutName name))) (.opened 2)
+    (new := newFd (leadingWord ⟪start⟫ (openatArgs (cutName name))) (.opened 2)
       (.ifFlag 2 O_CLOEXEC)) rfl table.idle ⟨loose.1, loose.2.1⟩
   have took : ∀ a x, _ → ∃ after, Took t a after ∧ a.outputs = [] ∧
       x = { v.kernel with fds := some after } := fun a x h => by
@@ -518,8 +442,8 @@ theorem Linked.unopened (l : Linked B none v) {t : FdTable} (fds : v.kernel.fds 
     {name : List Byte} {a : SyscallReply} (error : isErrno a.result = true) :
     Linked B none (opened v B.thread name a t) :=
   { l with
-    table := let ⟨u, held, table⟩ := l.table; ⟨t, rfl, Option.some.inj (held.symm.trans fds) ▸ table⟩
-    record := (l.record.quiet rfl fun _ => rfl).quiet (if_pos error) fun _ => rfl }
+    table := let ⟨_, held, table⟩ := l.table; ⟨t, rfl, Option.some.inj (held.symm.trans fds) ▸ table⟩
+    record := (l.record.quiet rfl fun _ => rfl).quiet (ite_eq_left error) fun _ => rfl }
 
 /-- A new descriptor starts the record of the input. -/
 theorem Linked.opened (l : Linked B none v) {t : FdTable} (fds : v.kernel.fds = some t)
@@ -529,9 +453,9 @@ theorem Linked.opened (l : Linked B none v) {t : FdTable} (fds : v.kernel.fds = 
     Linked B (some ⟨name, a.result, .empty, false⟩)
       (opened v B.thread (cutName name) a (gained a.result.toNat file t)) :=
   { l with
-    table := let ⟨u, held, table⟩ := l.table
+    table := let ⟨_, held, table⟩ := l.table
       ⟨_, rfl, (Option.some.inj (held.symm.trans fds) ▸ table).gained small new kind access⟩
-    record := (l.record.quiet rfl fun _ => rfl).opens (if_neg (Bool.eq_false_iff.1 fine)) }
+    record := (l.record.quiet rfl fun _ => rfl).opens (ite_eq_right (Bool.eq_false_iff.1 fine)) }
 
 /-- **Rattle's Linux answers `openat` as Doppio's contract admits.** -/
 theorem answers_openat (honest : Honest W B.thread B.descriptors waits) :
@@ -541,10 +465,7 @@ theorem answers_openat (honest : Honest W B.thread B.descriptors waits) :
   have l : Linked B none v := input ▸ here.link
   have quiet : Quiet v.kernel B.thread := here.quiet
   have r := l.ready quiet
-  have rax : w.gpr.get .rax = p.m.data.regs.rax.toBitVec := here.reg entry .rax
-  have rdi : w.gpr.get .rdi = p.m.data.regs.rdi.toBitVec := here.reg entry .rdi
-  have rsi : w.gpr.get .rsi = p.m.data.regs.rsi.toBitVec := here.reg entry .rsi
-  have rdx : w.gpr.get .rdx = 0#64 := (here.reg entry .rdx).trans flags
+  have ⟨rax, rdi, rsi, rdx, _, _⟩ := here.arguments entry
   have cwd : Param.int.truncate (w.gpr.get .rdi) = AT_FDCWD := by
     rw [rdi, show p.m.data.regs.rdi.toBitVec = -100#64 from BitVec.eq_of_toInt_eq dir]
     rfl
@@ -568,7 +489,7 @@ theorem answers_openat (honest : Honest W B.thread B.descriptors waits) :
     rw [zero] at this
     exact absurd this (by decide)
   refine call_wp (c := .openat) nofun number rax l.passes ?_
-  refine openat_wp honest cwd rsi rdx some' r l.loose fds table nonzero there
+  refine openat_wp honest cwd rsi (rdx.trans flags) some' r l.loose fds table nonzero there
     fun a after pending took ready => ?_
   rcases took with ⟨error, rfl⟩ | ⟨fine, small, new, file, kind, access, rfl⟩
   · refine here.same plain entry (fails a.result ?_) ready.toQuiet rfl rfl

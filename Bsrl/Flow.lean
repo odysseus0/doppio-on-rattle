@@ -1,25 +1,23 @@
 module
 
 public import Bsrl.Check
+public import Agree.DoppioStep
 
 /-!
 # Where one step of the process can lead
 
-`Next f p q`: the process can be in the state `q` after one step from `p` (Doppio's own `step`). For every operation of
-the decoder's table, a step ends at the next instruction, at the target written in the instruction, or, for `ret`, at
-the address on the stack.
+For every operation of the decoder's table, a step ends at the next instruction, at the target written in the
+instruction, or, for `ret`, at the address on the stack. `step_arrive` says it as Doppio's own `step` does: if the sweep
+accepts an instruction that is no `ret`, every step from it ends at an address where control may arrive.
 -/
 
-open Kraken.X64 Doppio Doppio.Bytes
-open ConLecheX86.Start (Proc OsCall Input kernel)
+open Kraken.X64 Doppio
+open Doppio.Bytes hiding step
+open ConLecheX86.Start (Proc)
+open Agree (step_mono)
 
 @[expose] public section
 namespace Bsrl
-
-/-- **`q` is a state in which a step from `p` may end**: the process has a step from `p`, and `q` has every property that
-`step` guarantees of the states in which it ends. -/
-def Next (f : File) (p q : Proc) : Prop :=
-  step f p (fun _ => True) ∧ ∀ post, step f p post → post q
 
 /-- Every end of `e` satisfies `Q`, or `e` has a leaf at which no run goes on. -/
 def Ends (Q : MachineState → Prop) (e : Effects) : Prop := e.All (fun _ => True) → e.All Q
@@ -108,34 +106,24 @@ theorem ends_plain {w : Width} (op : Operation w) (hp : plain op = true) (s : Ma
 
 end
 
-/-- What holds of every answer holds after a system call that goes on. -/
-theorem kernel_all {image : Nat → Prop} {c : OsCall} {t : MachineData} {input : Option Input}
-    {k k' : BitVec 64 → DataMem → Option Input → Prop} (h' : ∀ r m i, k' r m i) (h : kernel image c t input k) :
-    kernel image c t input k' := by
-  cases c <;> simp only [kernel] at h ⊢
-  case openat => exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.elim fun n hn => ⟨n, hn.1, fun _ _ => h' _ _ _, fun _ _ => h' _ _ _⟩⟩
-  case read =>
-    obtain ⟨g, h1, h2, h3, h4, -⟩ := h
-    exact ⟨g, h1, h2, h3, h4, fun _ _ => ⟨fun _ _ => h' _ _ _, fun _ _ _ => h' _ _ _⟩⟩
-  case mmap => exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, fun _ _ => h' _ _ _, fun _ _ => h' _ _ _⟩
-  case madvise => exact h.imp (fun h => ⟨h.1, fun _ => h' _ _ _⟩) (fun h => ⟨h.1, fun _ _ _ => h' _ _ _⟩)
-  case write => exact fun _ => h' _ _ _
+/-- The address after a `call` is one at which control may arrive. -/
+theorem arrive_after {z w : Width} {t : RelRegOrMem} {a : Nat} (ok : okAt (.instr (.regular z w (.call t))) a = true) :
+    arriveN a = true := by
+  rcases t with (_ | c | _ | _ | _) | _ | _ <;> first | exact (Bool.and_eq_true_iff.mp ok).1 | exact nomatch ok
 
 /-- **Where a step can end, by the instruction**: the whole of what the sweep needs of the semantics. `a` is the address
 after the instruction. -/
-theorem next_arrive {f : File} {p q : Proc} {d : Decoded} {a : Int64} (hf : f.fetch p.m.pc = some (d, a))
+theorem step_arrive {f : File} {p : Proc} {d : Decoded} {a : Int64} (hf : f.fetch p.m.pc = some (d, a))
     (hd : ∀ (z w : Width), d ≠ .instr (.regular z w .ret)) (hok : okAt d a.toBitVec.toNat = true)
-    (h : Next f p q) : Arrive q.m.pc := by
-  obtain ⟨h0, h⟩ := h
+    (h0 : step f p fun _ => True) : step f p fun q => Arrive q.m.pc := by
   have hplus (c : Int64) : plus a.toBitVec.toNat c = (a + c).toBitVec.toNat := by
     rw [Int64.toBitVec_add, BitVec.toNat_add]; rfl
-  refine h (fun q => Arrive q.m.pc) ?_
   unfold step at h0 ⊢
   rw [hf] at h0 ⊢
   match d with
   | .syscall =>
     obtain ⟨c, hc, hk⟩ := h0
-    exact ⟨c, hc, kernel_all (fun _ _ _ _ _ _ _ => hok) hk⟩
+    exact ⟨c, hc, Machine.kernel_mono (fun _ _ _ _ _ _ _ _ => hok) hk⟩
   | .jcc cc c =>
     simp only [okAt, Bool.and_eq_true, hplus] at hok
     dsimp only

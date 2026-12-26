@@ -79,7 +79,7 @@ theorem runs_systemCall {s : WpEnv} {x Q} (o : Ordinary s.config r)
   refine .bind (.done rfl ?_)
   rw [enabled.1, enabled.2, long.1.1.2]
   refine .bind (.done rfl (.bind (.done o.dropHeldHits (.bind (.done rfl ?_)))))
-  rw [stackBits, o.long, if_pos rfl]
+  rw [stackBits, o.long, ite_eq_left rfl]
   refine .bind (.done checked ?_)
   rw [canonical]
   refine .bind (.done rfl (.bind (.done rfl (.bind (.done rfl (.bind (.bind (.done rfl ?_))))))))
@@ -203,9 +203,6 @@ structure Quiet (x : State) (i : Nat) : Prop where
   root : x.isRoot
   mayExit : (x.task i).seccomp.Passes .exit_group
 
-theorem Quiet.of_plain {x : State} {i : Nat} (p : x.Plain i) : Quiet x i :=
-  ⟨p.alive, p.going, p.unseen, p.noSequences, p.held, p.own, p.uncut, p.root, p.unfiltered.2⟩
-
 theorem Quiet.calm {x : State} (q : Quiet x i) : x.signalPending i = false := by
   simp only [State.signalPending, ThreadGroup.dying, q.alive, q.going, q.uncut]
   exact List.any_eq_false.2 fun g held => by simp [State.unblocked, inSet_not (q.held g held)]
@@ -229,7 +226,7 @@ theorem Quiet.pageFault (q : Quiet v.kernel i) {la : U64} {acc : Access} {cause 
     KernelProgWp f S.linux W goal i Q (enter .any S i u (.fault (.pageFault la acc cause))) []
       v := by
   refine get_wp rfl ?_
-  rw [if_pos promised]
+  rw [ite_eq_left promised]
   exact q.resume rfl post
 
 /-- **`exit_group`** ends the process with the low byte of RDI as its status. -/
@@ -241,7 +238,7 @@ theorem Quiet.exit (q : Quiet v.kernel i) (number : u.gpr.get .rax = 231#64)
   refine change_wp rfl ⟨rfl, id⟩ ?_
   simp only [KernelProg.bind, ThreadGroup.dying, q.alive, q.unseen]
   show KernelProgWp _ _ _ _ _ _ (.exit (.thread _)) _ _
-  rw [KernelProgWp, processEnd, if_pos (by exact Bool.and_eq_true_iff.2 ⟨q.root, q.stores.2⟩)]
+  rw [KernelProgWp, processEnd, ite_eq_left (by exact Bool.and_eq_true_iff.2 ⟨q.root, q.stores.2⟩)]
   exact ⟨id, post⟩
 
 

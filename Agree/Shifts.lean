@@ -140,20 +140,17 @@ theorem shift_carry {op : PlainShift} {a x : BitVec n} {c : Nat} (pos : c ≠ 0)
     show a.getLsbD (min (c - 1) (n - 1)) = (a.sshiftRight (c - 1)).getLsbD 0
     rw [BitVec.getLsbD_sshiftRight, Nat.add_zero, decide_eq_false (show ¬n ≤ 0 by omega)]
     by_cases h : c - 1 < n
-    · rw [Nat.min_eq_left (by omega), if_pos h]; rfl
-    · rw [Nat.min_eq_right (by omega), if_neg h, BitVec.msb_eq_getLsbD_last]; rfl
+    · rw [Nat.min_eq_left (by omega), ite_eq_left h]; rfl
+    · rw [Nat.min_eq_right (by omega), ite_eq_right h, BitVec.msb_eq_getLsbD_last]; rfl
 
-theorem shift_overflow {op : PlainShift} {a : BitVec n} (wide : 5 ≤ n) :
+theorem shift_overflow {op : PlainShift} {a : BitVec n} :
     (Bits.msb a != Bits.msb (shiftValue op a 1)) = shiftOverflow op a 1 := by
   rw [msb_bit, msb_bit]
   cases op with
   | shl => exact bne_comm
   | shr =>
     show (a.msb != (a.ushiftRight 1).msb) = a.msb
-    have : (a.ushiftRight 1).msb = false := by
-      show (a >>> 1).msb = false
-      rw [BitVec.msb_ushiftRight]; simp
-    simp [this]
+    simp
   | sar => simp [shiftValue, shiftOverflow, BitVec.msb_sshiftRight]
 
 theorem Allows.either {c : Prop} [Decidable c] {v : Bool} {f : Bool → Effects}
@@ -189,9 +186,9 @@ theorem shift_outcomes {op : PlainShift} {g : Kraken.X64.Reg w} {c : ShiftCountE
       exact Allows.either a of fun h => overflow (eq_of_beq h)
   obtain ⟨rest, a, use⟩ := start
   refine ⟨fun h => ?_, fun h => use ?_⟩
-  · rw [if_pos (by simp [h])] at a
+  · rw [ite_eq_left (by simp [h])] at a
     exact a
-  · rwa [if_neg (by simp [h])] at a
+  · rwa [ite_eq_right (by simp [h])] at a
 
 theorem flags_writes {op : PlainShift} {old : Flags} {a : w.type} {m : Nat} {direct loose : Bool}
     (pos : m ≠ 0) (long : loose = true → (size w).bits ≤ m ∨ op = .sar) :
@@ -203,7 +200,7 @@ theorem flags_writes {op : PlainShift} {old : Flags} {a : w.type} {m : Nat} {dir
   have carry {x : BitVec w.bits} (d) : op.op.carry a x m = shiftCarry op a m :=
     shift_carry pos d (by omega)
   have overflow : m = 1 → (Bits.msb a != Bits.msb (shiftValue op a m)) = shiftOverflow op a m := by
-    rintro rfl; exact shift_overflow wide
+    rintro rfl; exact shift_overflow
   cases op with
   | sar => cases w <;> exact shift_writes (fun d => ⟨rfl, carry d⟩) overflow
   | _ =>

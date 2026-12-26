@@ -1,12 +1,18 @@
 module
 
 public import Bsrl.Flow
+public import Doppio.Bytes.Binary.Data
 
 /-!
-# The four guards: `andl $0x80808080, %edx; je; testb %al, %al; je; bswapl %edx; bsrl %edx, %ecx`
+# The four guards
+
+Each `bsrl` of the binary ends the same six instructions:
+`andl $0x80808080, %edx; je; testb %al, %al; je; bswapl %edx; bsrl %edx, %ecx`. So the first `je` leaves the guard if
+`%edx` is zero, and nothing after it makes `%edx` zero (`guard_step`).
 -/
 
-open Kraken.X64 Doppio Doppio.Bytes
+open Kraken.X64 Doppio
+open Doppio.Bytes hiding step
 open ConLecheX86.Start (Proc)
 
 @[expose] public section
@@ -41,6 +47,12 @@ theorem guards : ∀ w ∈ windows, ∃ d1 d2, GuardAt w d1 d2 := by
   · exact ⟨0xa6, 0x1fe, by decide +kernel⟩
   · exact ⟨0xe1, 0xf0, by decide +kernel⟩
   · exact ⟨0x78, 0x7e, by decide +kernel⟩
+
+/-- The last instruction of a guard is `bsrl %edx, %ecx`. -/
+theorem guard_bsr {w : Window} (hw : w ∈ windows) : ∃ next, binary.fetch (addr w.bsr) =
+    some (.instr (.regular .W64 .W32 (.bsr (.low .rcx .W32) (.reg (.low .rdx .W32)))), next) :=
+  have ⟨_, _, _, _, _, _, _, at_, _⟩ := guards w hw
+  ⟨_, at_⟩
 
 /-- **The state inside a guard**, after its `andl`: `ZF` says whether `%edx` is zero, and past the first `je` it is not. -/
 def Inside (w : Window) (p : Proc) : Prop :=
@@ -95,53 +107,40 @@ theorem and_post [Kraken.Labels] [AddressSize] (c : ConstExpr) (r : Std.Rco Int6
 
 /-- **From the `andl` on, a guard is left or its state is the one of `Inside`**: a step from the `andl`, or from a state
 `Inside` the guard, ends `Inside` it or at an address outside all four guards. No hypothesis on the rest of the run. -/
-theorem guard_step {w : Window} (hw : w ∈ windows) {p q : Proc} (hp : p.m.pc = addr w.and ∨ Inside w p)
-    (h : Next binary p q) : Inside w q ∨ Arrive q.m.pc := by
+theorem guard_step {w : Window} (hw : w ∈ windows) {p : Proc} (hp : p.m.pc = addr w.and ∨ Inside w p) :
+    step binary p fun q => Inside w q ∨ Arrive q.m.pc := by
   obtain ⟨d1, d2, g1, g2, g3, g4, g5, g6, g7, g8, g9⟩ := guards w hw
-  have h := h.2
+  unfold step
   rcases hp with hp | ⟨hp, hz⟩ | ⟨hp | hp | hp | hp, hz⟩
-  · refine h (fun q => Inside w q ∨ Arrive q.m.pc) ?_
-    unfold step
-    rw [hp, g1]
+  · rw [hp, g1]
     letI := noLabels
     letI : AddressSize := ⟨.W64⟩
-    exact and_post _ _ _ _ (fun target data => .done ⟨data, target⟩) _ fun s' hs' => .inl (.inl ⟨rfl, hs'⟩)
-  · refine h (fun q => Inside w q ∨ Arrive q.m.pc) ?_
-    unfold step
-    rw [hp, g2]
+    exact and_post _ _ _ _ (fun target data => .done ⟨data, target⟩) (fun m => Inside w ⟨m, p.input⟩ ∨ Arrive m.pc)
+      fun s' hs' => .inl (.inl ⟨rfl, hs'⟩)
+  · rw [hp, g2]
     dsimp only
     simp only [CondCode.interp, hz]
     by_cases e : edx p = 0
-    · right; show Arrive (if _ then _ else _); rw [ite_eq_left (by simp [e])]; exact g7
-    · left; right
-      refine ⟨.inl ?_, e⟩
-      show (if _ then _ else _) = _
-      rw [ite_eq_right (by simpa using e)]
-  · refine h (fun q => Inside w q ∨ Arrive q.m.pc) ?_
-    unfold step
-    rw [hp, g3]
+    · rw [ite_eq_left (by simp [e])]
+      exact .inr g7
+    · rw [ite_eq_right (by simpa using e)]
+      exact .inl (.inr ⟨.inl rfl, e⟩)
+  · rw [hp, g3]
     intro af
     exact .inl (.inr ⟨.inr (.inl rfl), hz⟩)
-  · refine h (fun q => Inside w q ∨ Arrive q.m.pc) ?_
-    unfold step
-    rw [hp, g4]
+  · rw [hp, g4]
     dsimp only
     by_cases e : CondCode.interp .z p.m.data.status = true
-    · right; show Arrive (if _ then _ else _); rw [ite_eq_left e]; exact g8
-    · left; right
-      refine ⟨.inr (.inr (.inl ?_)), hz⟩
-      show (if _ then _ else _) = _
-      rw [ite_eq_right e]
-  · refine h (fun q => Inside w q ∨ Arrive q.m.pc) ?_
-    unfold step
-    rw [hp, g5]
+    · rw [ite_eq_left e]
+      exact .inr g8
+    · rw [ite_eq_right e]
+      exact .inl (.inr ⟨.inr (.inr (.inl rfl)), hz⟩)
+  · rw [hp, g5]
     refine .inl (.inr ⟨.inr (.inr (.inr rfl)), ?_⟩)
     simp only [edx]
     erw [get_set32]
     exact bswap_ne hz
-  · refine h (fun q => Inside w q ∨ Arrive q.m.pc) ?_
-    unfold step
-    rw [hp, g6]
+  · rw [hp, g6]
     intro st
     exact .inr g9
 

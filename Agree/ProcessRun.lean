@@ -178,6 +178,100 @@ theorem Here.withFlags {p : π} {u : UserRegs} {v : View interface State} (h : H
   · exact h.mem
   · exact h.rip
 
+/-- What a cycle of the thread is proved in: the thread is at `x` in the plan, and a fault goes to the kernel. -/
+abbrev env (S : Setup π ω) (Q : π → Prop) (x : Σ p, Tree S.model.step Q p) (r : Regs) (v : View interface State)
+    (j : Fin (S.config.lastCore + 1)) : WpEnv :=
+  ⟨S.config, v.kernel.space, S.footprint,
+    (plan S Q).Raised S.footprint S.scope.linux S.world S.goal S.thread x v, S.config.cfg.cpu j, r⟩
+
+/-- One cycle of the thread at `x` takes it on in the plan. -/
+abbrev Cycles (S : Setup π ω) (Q : π → Prop) (x : Σ p, Tree S.model.step Q p) (r : Regs) (v : View interface State)
+    (j : Fin (S.config.lastCore + 1)) : Prop :=
+  (env S Q x r v j).Wp ((cycleWithin S.subset).run (S.config.cfg.cpu j) r) ⟨r, v.mem, false⟩
+    ((plan S Q).Done S.footprint S.scope.linux S.world S.goal S.thread x v)
+
+variable {p p₀ : π} {r : Regs} {v : View interface State} {j : Fin (S.config.lastCore + 1)}
+
+/-- **A page fault starts the instruction again**, with the flags `f`. -/
+theorem Here.restarts {f : Flags} (stands : x.2.Stands p) (here : Here S p { r.user with flags := f } v) (la acc cause)
+    (found : (v.kernel.space.lookup acc.kind la.toNat).isSome) :
+    (env S Q x r v j).onFault (.pageFault la acc cause) ⟨{ r with flags := f }, v.mem, true⟩ :=
+  paging_wp rfl (here.quiet.pageFault found (after_resumed (.inr ⟨rfl, p, stands, here⟩)))
+
+/-- **A cycle at a `syscall`**: the rest is a proof about the kernel's code. -/
+theorem cycles_call (stands : x.2.Stands p) (here : Here S p r.user v) (o : Ordinary S.config r) {bytes next}
+    (fetches : Fetches S.subset S.config S.footprint (intRegs r.user) v bytes (.far .syscall) next)
+    (stay : ∀ (w : UserRegs) (rcx r11 : U64), Plain w →
+      intRegs w = { ((intRegs r.user).set .rcx rcx).set .r11 r11 with rip := next } →
+      KernelProgWp S.footprint S.scope.linux S.world S.goal S.thread ((plan S Q).After x false)
+        (syscall .any S.scope S.thread w) [] v) : Cycles S Q x r v j := by
+  cases fetches.next
+  refine WpEnv.Wp.cycle (s := env S Q x r v j) (fetches.inSubset _ o rfl) rfl o rfl fetches.low fetches.code
+    (fetches.decodes j) (fun la acc cause => here.restarts stands la acc cause)
+    (runs_systemCall (o.fetched _) fun _ _ _ => ⟨masked_tf _ here.plain.noStep, called o, ?_⟩)
+  exact paging_wp rfl (stay _ _ _ { here.plain with } rfl)
+
+/-- **A cycle at any other instruction** ends in a state that the step of the model allows. -/
+theorem cycles_instruction (valid : S.footprint.Valid) {mid : π → Prop} {now : S.model.step p₀ mid}
+    {later : ∀ y, mid y → Tree S.model.step Q y} (stands : S.model.step p mid) (here : Here S p r.user v)
+    (o : Ordinary S.config r) {bytes : List Byte} {i : Instr} {next : U64} {left : Flags → Flags → Prop}
+    (fetches : Fetches S.subset S.config S.footprint (intRegs r.user) v bytes i next)
+    (lands : Lands S.own ⟨(S.model.machine p).pc, .ofBitVec next⟩ i left (S.model.machine p).data
+      fun m => mid (S.model.put p m))
+    (sameDf : ∀ old f, left old f → f.df = old.df)
+    (again : ∀ status : StatusFlags,
+      left (flagsOf (S.model.machine p).data.status (S.model.machine p).data.df)
+        (flagsOf status (S.model.machine p).data.df) →
+      S.model.step (S.model.put p ⟨{ (S.model.machine p).data with status }, (S.model.machine p).pc⟩) mid) :
+    Cycles S Q ⟨p₀, .step p₀ mid now later⟩ r v j := by
+  let s := env S Q ⟨p₀, .step p₀ mid now later⟩ r v j
+  have rel := here.rel s rfl rfl
+  /- The instruction writes only bytes that have an address. -/
+  let s' : WpEnv := { s with footprint := mapped v.kernel.space S.footprint }
+  have rel' : Rel s' S.own (S.model.machine p).data (intRegs r.user) v.mem :=
+    ⟨rel.gpr, rel.flags, rel.mem.low, rel.mem.read, fun la there own =>
+      have ⟨a, found, found', writable⟩ := rel.mem.write la there own
+      ⟨a, found, found', writable, _, _, found⟩⟩
+  have code : PointsTo s'.space s'.footprint v.mem .execute r.rip.toNat bytes :=
+    ⟨fetches.code.byte⟩
+  refine WpEnv.Wp.mono (s := s) (Wp.widen (f := S.footprint) (space' := v.kernel.space)
+    (Wp.kept (m₀ := v.mem) (cycle_lands (s := s') lands rfl o here.apart
+    (fetches.inSubset _ o rfl) fetches.low code (fetches.decodes j) rel' ?_ ?_) .refl)) ?_
+  · exact fetches.next
+  · intro f la acc cause possible found
+    rcases possible with rfl | possible
+    · exact here.restarts (x := ⟨p₀, .step p₀ mid now later⟩) (j := j) stands la acc cause found
+    have ⟨status, e, here'⟩ := here.withFlags (sameDf _ _ possible)
+    exact here'.restarts (x := ⟨p₀, .step p₀ mid now later⟩) (j := j) (again status (rel.flags ▸ e ▸ possible))
+      la acc cause found
+  rintro r' y ⟨⟨saved, only, k', pc', m, rel', rip⟩, kept⟩
+  generalize intRegs r'.user = b at only rel'
+  subst only
+  have user : (withIntRegs { r with user := fetched r.user bytes.length } b).inUserMode =
+    true := (o.fetched bytes.length).inUser
+  rw [Spec.Done, user, saved]
+  refine ⟨⟨rfl, ⟨o.hidden, restoreKept_same _⟩, ⟨rfl, rfl, here.plain.data⟩, ⟨rfl, rfl, rfl⟩,
+    fun _ => ⟨rfl, rfl⟩⟩, .inl ⟨_, .mk m, _, (later _ m).stands, ?_⟩⟩
+  refine ⟨⟨here.plain.code, here.plain.noStep, here.plain.noAlignment, here.plain.keys,
+    here.plain.data, here.plain.base⟩, here.quiet, here.apart, ?_, ?_, fun s' space footprint => ?_,
+    ?_, fun g member => ?_, S.link_put here.link fun a free => ?_⟩
+  · rw [S.model.machine_put]
+    exact rel'.gpr
+  · rw [S.model.machine_put]
+    exact rel'.flags
+  · rw [S.model.machine_put]
+    refine ⟨rel'.mem.low, by rw [space, footprint]; exact rel'.mem.read,
+      fun la there own => ?_⟩
+    rw [space, footprint]
+    have ⟨a, found, found', writable⟩ := rel'.mem.write la there own
+    exact ⟨a, found, found', writable.1⟩
+  · rw [S.model.machine_put]
+    exact rip
+  · exact (here.code g member).congr fun _ a _ _ allowed =>
+      kept a fun writable => (valid a allowed).2 writable.1
+  · exact kept a fun ⟨_, kind, la, found⟩ => free kind la found
+
+/-- **The thread follows the plan**: one cycle for each step of the model, or one more try after a page fault. -/
 theorem follows (valid : S.footprint.Valid) (quiet : S.world.Passive)
     (moves : ∀ p mid u v, S.model.step p mid → Here S p u v → Moves S p mid u v)
     (ends : ∀ p u v, Q p → Here S p u v → AtExit S u v) :
@@ -194,35 +288,12 @@ theorem follows (valid : S.footprint.Valid) (quiet : S.world.Passive)
   instruction x r v j now mode settled := by
     rw [isaWithin_plain mode.1.runsPlainly]
     obtain ⟨p, stands, here⟩ := now
-    let raised := (plan S Q).Raised S.footprint S.scope.linux S.world S.goal S.thread x v
-    let s : WpEnv := ⟨S.config, v.kernel.space, S.footprint, raised, S.config.cfg.cpu j, r⟩
     have o : Ordinary S.config r := ⟨here.plain, mode.1, settled⟩
-    /- A page fault starts the instruction again, with the flags `f`. -/
-    have restarts {f : Flags} {q : π} (la acc cause) (stands : x.2.Stands q)
-        (here : Here S q { r.user with flags := f } v)
-        (found : (s.space.lookup acc.kind la.toNat).isSome) :
-        s.onFault (.pageFault la acc cause) ⟨{ r with flags := f }, v.mem, true⟩ :=
-      paging_wp rfl (here.quiet.pageFault found (after_resumed (.inr ⟨rfl, q, stands, here⟩)))
-    have again : s.Restarts ⟨r, v.mem, false⟩ := fun la acc cause => restarts la acc cause stands here
-    /- System calls and instructions. -/
-    have calls {bytes next}
-        (fetches : Fetches S.subset S.config S.footprint (intRegs r.user) v bytes (.far .syscall) next)
-        (stay : ∀ (w : UserRegs) (rcx r11 : U64), Plain w →
-          intRegs w = { ((intRegs r.user).set .rcx rcx).set .r11 r11 with rip := next } →
-          KernelProgWp S.footprint S.scope.linux S.world S.goal S.thread ((plan S Q).After x false)
-            (syscall .any S.scope S.thread w) [] v) :
-        s.Wp ((cycleWithin S.subset).run (S.config.cfg.cpu j) r) ⟨r, v.mem, false⟩
-          ((plan S Q).Done S.footprint S.scope.linux S.world S.goal S.thread x v) := by
-      cases fetches.next
-      refine WpEnv.Wp.cycle (s := s) (fetches.inSubset _ o rfl) rfl o rfl fetches.low fetches.code
-        (fetches.decodes j) again (runs_systemCall (o.fetched _) fun _ _ _ =>
-          ⟨masked_tf _ here.plain.noStep, called o, ?_⟩)
-      exact paging_wp rfl (stay _ _ _ { here.plain with } rfl)
     obtain ⟨p₀, t⟩ := x
     cases t with
     | done _ _ =>
       have ⟨⟨_, _, fetches⟩, number, accepted⟩ := ends p _ v stands here
-      refine calls fetches fun w rcx r11 _ entry => here.quiet.exit ?_ ?_
+      refine cycles_call stands here o fetches fun w rcx r11 _ entry => here.quiet.exit ?_ ?_
       all_goals
         have gpr : w.gpr = ((r.user.gpr.set .rcx rcx).set .r11 r11) := congrArg IntRegs.gpr entry
         rw [gpr]
@@ -231,55 +302,12 @@ theorem follows (valid : S.footprint.Valid) (quiet : S.world.Passive)
     | step _ mid now later =>
       cases moves p mid _ v stands here with
       | call fetches stay =>
-        refine calls fetches fun w rcx r11 plain entry => ?_
+        refine cycles_call stands here o fetches fun w rcx r11 plain entry => ?_
         refine kernelProgWp_mono ?_ (stay w rcx r11 plain entry)
         rintro _ _ ⟨q, m, here⟩
         exact .inl ⟨_, .mk m, q, (later q m).stands, here⟩
-      | @instruction bytes i next left fetches lands sameDf again' =>
-        have rel := here.rel s rfl rfl
-        /- The instruction writes only bytes that have an address. -/
-        let s' : WpEnv := { s with footprint := mapped v.kernel.space S.footprint }
-        have rel' : Rel s' S.own (S.model.machine p).data (intRegs r.user) v.mem :=
-          ⟨rel.gpr, rel.flags, rel.mem.low, rel.mem.read, fun la there own =>
-            have ⟨a, found, found', writable⟩ := rel.mem.write la there own
-            ⟨a, found, found', writable, _, _, found⟩⟩
-        have code : PointsTo s'.space s'.footprint v.mem .execute r.rip.toNat bytes :=
-          ⟨fetches.code.byte⟩
-        refine WpEnv.Wp.mono (s := s) (Wp.widen (f := S.footprint) (space' := v.kernel.space)
-          (Wp.kept (m₀ := v.mem) (cycle_lands (s := s') lands rfl o here.apart
-          (fetches.inSubset _ o rfl) fetches.low code (fetches.decodes j) rel' ?_ ?_) .refl)) ?_
-        · exact fetches.next
-        · intro f la acc cause possible found
-          rcases possible with rfl | possible
-          · exact again la acc cause found
-          have ⟨status, e, here'⟩ := here.withFlags (sameDf _ _ possible)
-          exact restarts la acc cause (again' status (rel.flags ▸ e ▸ possible)) here' found
-        rintro r' y ⟨⟨saved, only, k', pc', m, rel', rip⟩, kept⟩
-        generalize intRegs r'.user = b at only rel'
-        subst only
-        have user : (withIntRegs { r with user := fetched r.user bytes.length } b).inUserMode =
-          true := (o.fetched bytes.length).inUser
-        rw [Spec.Done, user, saved]
-        refine ⟨⟨rfl, ⟨settled, restoreKept_same _⟩, ⟨rfl, rfl, here.plain.data⟩, ⟨rfl, rfl, rfl⟩,
-          fun _ => ⟨rfl, rfl⟩⟩, .inl ⟨_, .mk m, _, (later _ m).stands, ?_⟩⟩
-        refine ⟨⟨here.plain.code, here.plain.noStep, here.plain.noAlignment, here.plain.keys,
-          here.plain.data, here.plain.base⟩, here.quiet, here.apart, ?_, ?_, fun s' space footprint => ?_,
-          ?_, fun g member => ?_, S.link_put here.link fun a free => ?_⟩
-        · rw [S.model.machine_put]
-          exact rel'.gpr
-        · rw [S.model.machine_put]
-          exact rel'.flags
-        · rw [S.model.machine_put]
-          refine ⟨rel'.mem.low, by rw [space, footprint]; exact rel'.mem.read,
-            fun la there own => ?_⟩
-          rw [space, footprint]
-          have ⟨a, found, found', writable⟩ := rel'.mem.write la there own
-          exact ⟨a, found, found', writable.1⟩
-        · rw [S.model.machine_put]
-          exact rip
-        · exact (here.code g member).congr fun _ a _ _ allowed =>
-            kept a fun writable => (valid a allowed).2 writable.1
-        · exact kept a fun ⟨_, kind, la, found⟩ => free kind la found
+      | instruction fetches lands sameDf again =>
+        exact cycles_instruction valid stands here o fetches lands sameDf again
 
 /-- **A proof about Doppio's model holds of the process in Rattle's model of Linux.** Suppose every
 run of the model from `p` comes to a state with `Q`, each step of the model is matched by an

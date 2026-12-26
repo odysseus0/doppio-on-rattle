@@ -28,9 +28,9 @@ path = "deps/rattle-x86/x86-demo"
 [[lean_lib]]
 name = "Agree"
 leanOptions = { autoImplicit = false }
-moreLeanArgs = ["-Dlinter.all=false"]
+moreLeanArgs = ["-Dlinter.unusedSectionVars=false"]
 
 [[lean_lib]]
 name = "Bsrl"
 leanOptions = { autoImplicit = false }
-moreLeanArgs = ["-Dlinter.all=false"]
+moreLeanArgs = ["-Dlinter.unusedSectionVars=false"]

@@ -46,7 +46,8 @@ Doppio to that statement in 15 minutes.
 - **Doppio's own theorems, and a check of ours of the form of its text** (`DoppioProved`). `check.sh` takes them as a
   hypothesis, because Doppio's proof has more than 10,000 files. So Kraken and Doppio's contract still appear in that
   statement. `lake build Agree.Along.Binary` puts the proof itself in their place (`doppio_on_linux_proved`), and then
-  they do not. That build took 50 minutes and 29 GB of memory on a MacBook, and ends with the same three axioms.
+  they do not. That build took 50 minutes and 29 GB of memory on a MacBook, and ended with the same three axioms.
+  It was built again after the cleanup of 2026-12-26, with the same result.
 - **The launch** (`Conditions`): standard output and error are open, a seccomp filter lets the six calls pass, and 8
   bytes below the first stack pointer are mapped (true with a stack limit of 8 MiB and up to 15,000 arguments and
   environment strings). Two more conditions, `cmov` and `loose`, leave out no real launch.
@@ -65,31 +66,39 @@ Doppio trusted before with what this theorem trusts.
 
 ## Where things are
 
+To learn how the proof works, start with [docs/reading-the-proof.md](docs/reading-the-proof.md): seven stops, with the
+definition to read at each.
+
 | What | Where |
 |---|---|
+| The relation between the states, and the rules for operands, memory and flags | `Agree/Rel`, `Rules`, `Operand`, `Memory`, `Pages`, `Pieces`, `Flags` |
 | Agreement of the instructions, by family | `Agree/Instructions`, `Arithmetic`, `Shifts`, `Moves`, `Scan`, `Products`, `Stack`, `Branch` |
-| Both decoders on every instruction; the two together | `Agree/Decode*`; `Agree/All`, `Accept*`, `Reads` |
+| Both decoders on each kind of instruction in the binary | `Agree/Decode*` |
+| One visit to every instruction of the binary, and what it shows | `Agree/Accept`, `Sweep`, `Swept`; `Bsrl/Check` |
+| All instructions together | `Agree/All`, `Reads` |
 | The `bsr` difference, and for which processors | `Agree/ScanWitness` |
 | The other direction | `Agree/Converse*`, table in `ConverseAll` |
-| What holds along every run: instruction starts, returns, nonzero `bsrl` sources, two facts about the calls | `Agree/Along*`, `Agree/Calls*`, `Bsrl/` |
+| What holds along every run: instruction starts, returns, nonzero `bsrl` sources, two facts about the calls | `Agree/Along*`, `Agree/Calls*`, `Bsrl/`; [docs/runs.md](docs/runs.md) |
+| One step of Doppio's process | `Agree/DoppioStep` |
 | Linux: the simulation, the invariant, the calls, the start | `Agree/Process*`; [docs/process.md](docs/process.md), [docs/kernel.md](docs/kernel.md) |
 | The final theorem; the same with Doppio's proof | `Agree/Final`; `Agree/Along/Binary` |
 
-`harness/setup.sh` writes the generated files, which are not in the repository. `harness/rattle-lean-4.37.patch` is all
-that was changed in Rattle: the Lean version, one renamed variable, two split rewrites. `witness/` has two reviews'
-experiments. `Agree/CallsStart.lean` is written from Doppio's own proof by `harness/gen_calls.py`, and several
-`Agree/Process*` files adapt lemmas of Rattle's demo; both are under the Apache
-License 2.0 ([LICENSE](LICENSE)), as their headers say.
+`harness/setup.sh` writes the generated files, which are not in the repository. Most come from the binary.
+`Agree/CallsStart.lean` is Doppio's own proof about its start code with a few changes, which `harness/gen_calls.py`
+lists. `harness/rattle-lean-4.37.patch` is all that was changed in Rattle: the Lean version, one renamed variable, two
+split rewrites. `witness/` shows states at which the two models agree, and why the relation speaks of restarts.
+`CallsStart.lean` and several `Agree/Process*` files, which adapt lemmas of Rattle's demo, are under the Apache License
+2.0 ([LICENSE](LICENSE)), as their headers say.
 
 ### Two more checkers
 
 After `check.sh`, `harness/second_opinion.sh` writes the main theorems and all they rest on to one file with
-`leanexport` and gives it to Doppio itself and to con-leche. This needs Linux on x86-64.
+`leanexport` and gives it to Doppio itself and to con-leche. Doppio needs Linux on x86-64. con-leche also runs on a Mac.
 
 | Theorems | Export | Doppio | con-leche |
 |---|---|---|---|
-| `doppio_on_linux`, `reads`, `agrees_binary` and six more | 353 MB | accepted, 75 seconds | accepted, 12 minutes on 4 cores |
-| `doppio_on_linux_proved`, with Doppio's own proof | 8.9 GB | not run, for lack of a large Linux machine | accepted, 5 minutes and 34 GB on the MacBook |
+| `doppio_on_linux`, `reads`, `agrees_binary` and six more | 348 MB | accepted, 75 seconds, before the cleanup of 2026-12-26 (353 MB); not repeated | accepted, 2 minutes with 5 threads on the MacBook |
+| `doppio_on_linux_proved`, with Doppio's own proof | 8.9 GB | not run, for lack of a large Linux machine | accepted, 5 minutes and 34 GB on the MacBook, before the cleanup; not repeated |
 
 For the second row, build `Agree.Along.Binary` first and run
 `MODULE=Agree.Along.Binary harness/second_opinion.sh doppio_on_linux_proved`.

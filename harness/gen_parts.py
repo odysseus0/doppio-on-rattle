@@ -21,7 +21,7 @@ for p in range(0,len(S),P):
     t=tree(xs)
     open(D+name+".lean","w").write(f"""module
 
-public import Agree.DecodeSweep
+public import Agree.DecodeTree
 
 /-!
 Instructions of `checker/bin/doppio`, part {q}: {min(P,len(S)-p)} of the {len(S)} different strings of bytes. Lean's kernel

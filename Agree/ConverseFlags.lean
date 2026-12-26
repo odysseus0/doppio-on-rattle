@@ -119,16 +119,6 @@ variable [Labels]
 
 /-- `T c` is the rest of Kraken's instruction once what it leaves open is chosen, `c`. If some choice leads to `m`
 for the value read, then it does for the instruction. -/
-theorem pick_interp {γ : Type} {o : RegOrMem w} {ret : w.type → MachineData → Effects}
-    {T : γ → w.type → MachineData → Effects} (a : Allows W (fun _ => True) (o.interp k p ret))
-    (h : Leaves (o.interp k p ret) m)
-    (sub : ∀ v, Allows W (fun _ => True) (ret v k) → Leaves (ret v k) m → ∃ c, Allows W (· = m) (T c v k)) :
-    ∃ c, Allows W (· = m) (o.interp k p (T c)) := by
-  rcases interp_known o k p with ⟨v, known⟩ | none
-  · have ⟨c, e⟩ := sub v (((known ret).1 _ _).1 a) (((known ret).2 _).1 h)
-    exact ⟨c, ((known (T c)).1 _ _).2 e⟩
-  · exact ((none ret W (fun _ => True) m).1 a).elim
-
 theorem pick_source {γ : Type} {o : Operand w} {ret : w.type → MachineData → Effects}
     {T : γ → w.type → MachineData → Effects} (a : Allows W (fun _ => True) (o.interp k p ret))
     (h : Leaves (o.interp k p ret) m)
@@ -138,6 +128,13 @@ theorem pick_source {γ : Type} {o : Operand w} {ret : w.type → MachineData �
   · have ⟨c, e⟩ := sub v (((known ret).1 _ _).1 a) (((known ret).2 _).1 h)
     exact ⟨c, ((known (T c)).1 _ _).2 e⟩
   · exact ((none ret W (fun _ => True) m).1 a).elim
+
+theorem pick_interp {γ : Type} {o : RegOrMem w} {ret : w.type → MachineData → Effects}
+    {T : γ → w.type → MachineData → Effects} (a : Allows W (fun _ => True) (o.interp k p ret))
+    (h : Leaves (o.interp k p ret) m)
+    (sub : ∀ v, Allows W (fun _ => True) (ret v k) → Leaves (ret v k) m → ∃ c, Allows W (· = m) (T c v k)) :
+    ∃ c, Allows W (· = m) (o.interp k p (T c)) :=
+  pick_source (o := .regOrMem o) a h sub
 
 /-- `Ndd.modifyWithFlags`, for an update that ends the instruction, may leave the flags `t v` for the old value `v`. -/
 theorem At.attain (h : At s (fun _ => True) W p r₀ x₀ k r x) (strict : Strict s) (calm : x.delayed = false)
@@ -183,9 +180,6 @@ theorem At.attain (h : At s (fun _ => True) W p r₀ x₀ k r x) (strict : Stric
     exact finish h calm
 
 /-! ## Logic -/
-
-/-- The flags after a logic instruction with the result `v`. -/
-def logicStatus (v : w.type) (af : Bool) : StatusFlags := .from_result v { cf := false, of := false, af }
 
 theorem At.logic (h : At s (fun _ => True) W p r x k r x) (strict : Strict s) (calm : x.delayed = false)
     (frees : Frees s .logic) {d : RegOrMem w} {o : Operand w} {t : RmwOperands (size w)}

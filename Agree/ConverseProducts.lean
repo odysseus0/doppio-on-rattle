@@ -18,6 +18,11 @@ variable {s : WpEnv} {late : Flags → Prop} {W : BitVec 64 → Prop} {p : Std.R
   {r₀ r : Regs} {x₀ x y : InstrState} {k : MachineData} {w : Width}
   {post : Kraken.MachineState MachineData → Prop} {m : Kraken.MachineState MachineData} {n : Nat}
 
+set_option hygiene false in
+/-- One step in Rattle's model that leaves nothing open, by the rule `e` that also serves `Covers`. No fault has come on the
+way there (`calm`), and none comes in it. -/
+local macro "by_rule " e:term : tactic => `(tactic| (refine .via strict calm $e; intro calm))
+
 section
 variable [Labels]
 
@@ -47,36 +52,25 @@ theorem attains_mul {o : RegOrMem w} {i : Instr} (t : mulInstr p o = some i) (ok
   all_goals
     rename_i o
     refine .intro (fun _ => id) fun s W k r x frees _ strict h calm says m left => ?_
-    let rest (b : (widthOf o).type) (k : MachineData) : Effects :=
+    let puts (t : Bool → StatusFlags) (b : (widthOf o).type) (k : MachineData) : Effects :=
       let a := k.regs.get (.low .rax (widthOf o))
+      .done ⟨{ ((k.setReg (.low .rax (widthOf o)) (a * b)).setReg (.low .rdx (widthOf o))
+        (.ofInt _ ((a.unsigned * b.unsigned) >>> (widthOf o).bits))) with
+        status := t ((a * b).unsigned != a.unsigned * b.unsigned) }, p.upper⟩
+    let leaves (b : (widthOf o).type) (k : MachineData) : Effects :=
       .undefined fun sf => .undefined fun zf => .undefined fun af => .undefined fun pf =>
-        .done ⟨{ ((k.setReg (.low .rax (widthOf o)) (a * b)).setReg (.low .rdx (widthOf o))
-          (.ofInt _ ((a.unsigned * b.unsigned) >>> (widthOf o).bits))) with
-          status := ⟨(a * b).unsigned != a.unsigned * b.unsigned, pf, af, zf, sf,
-            (a * b).unsigned != a.unsigned * b.unsigned⟩ }, p.upper⟩
-    replace says : Allows W (fun _ => True) (o.interp k p rest) := says
-    replace left : Leaves (o.interp k p rest) m := left
-    have ⟨f, a⟩ : ∃ f : FreeAfterProduct, Allows W (· = m) (o.interp k p fun b k =>
-        let a := k.regs.get (.low .rax (widthOf o))
-        .done ⟨{ ((k.setReg (.low .rax (widthOf o)) (a * b)).setReg (.low .rdx (widthOf o))
-          (.ofInt _ ((a.unsigned * b.unsigned) >>> (widthOf o).bits))) with
-          status := f.status ((a * b).unsigned != a.unsigned * b.unsigned) }, p.upper⟩) := by
-      refine pick_interp (T := fun (f : FreeAfterProduct) b k =>
-        let a := k.regs.get (.low .rax (widthOf o))
-        .done ⟨{ ((k.setReg (.low .rax (widthOf o)) (a * b)).setReg (.low .rdx (widthOf o))
-          (.ofInt _ ((a.unsigned * b.unsigned) >>> (widthOf o).bits))) with
-          status := f.status ((a * b).unsigned != a.unsigned * b.unsigned) }, p.upper⟩) says left
-        fun b _ left => ?_
-      obtain ⟨sf, zf, af, pf, left⟩ := left
-      exact ⟨⟨sf, zf, af, pf⟩, left.symm⟩
-    refine .step rfl (.via strict calm (h.readReg (.low .rax (widthOf o)) ?_))
-    intro calm
-    refine .via strict calm (h.read ok a fun b y h a => ?_)
-    intro calm
-    refine .via strict calm (h.writeReg (.low .rax (widthOf o)) _ fun r' h => ?_)
-    intro calm
-    refine .via strict calm (h.writeReg (.low .rdx (widthOf o)) _ fun r' h => ?_)
-    intro calm
+        puts (fun c => ⟨c, pf, af, zf, sf, c⟩) b k
+    replace says : Allows W (fun _ => True) (o.interp k p leaves) := says
+    replace left : Leaves (o.interp k p leaves) m := left
+    have ⟨f, a⟩ : ∃ f : FreeAfterProduct, Allows W (· = m) (o.interp k p (puts f.status)) :=
+      pick_interp (T := fun f => puts (FreeAfterProduct.status f)) says left
+        fun _ _ ⟨sf, zf, af, pf, left⟩ => ⟨⟨sf, zf, af, pf⟩, left.symm⟩
+    refine .step rfl ?_
+    by_rule (h.readReg (.low .rax (widthOf o)) ?_)
+    by_rule (h.read ok a fun b y h a => ?_)
+    by_rule (h.writeReg (.low .rax (widthOf o)) _ fun r' h => ?_)
+    by_rule (h.writeReg (.low .rdx (widthOf o)) _ fun r' h => ?_)
+    dsimp only [puts] at a
     refine h.reach calm (product_sets frees) (t := f.status ((k.regs.get (.low .rax (widthOf o)) * b).unsigned !=
       (k.regs.get (.low .rax (widthOf o))).unsigned * b.unsigned)) ?_ ?_
     · exact ⟨(unsigned_overflow _ b).symm, (unsigned_overflow _ b).symm⟩
@@ -95,94 +89,49 @@ theorem Held.lowProduct (h : Held s W p r₀ x₀ k r x) (calm : x.delayed = fal
     rw [show r.flags = _ from h.rel.flags]
     rfl
 
+/-- Kraken's `imul` of `a` and `b` into the register `g`, with the flags that `t` makes of the overflow. -/
+def putsProduct (p : Std.Rco Int64) (g : Kraken.X64.Reg w) (k : MachineData) (a b : w.type)
+    (t : Bool → StatusFlags) : Effects :=
+  .done ⟨{ k.setReg g (a * b) with status := t ((a * b).signed != a.signed * b.signed) }, p.upper⟩
+
+/-- The same as Kraken has it, with PF, AF, ZF and SF left open. -/
+def leavesProduct (p : Std.Rco Int64) (g : Kraken.X64.Reg w) (k : MachineData) (a b : w.type) : Effects :=
+  .undefined fun sf => .undefined fun zf => .undefined fun af => .undefined fun pf =>
+    putsProduct p g k a b fun c => ⟨c, pf, af, zf, sf, c⟩
+
+/-- For an outcome that is left open there are values for the four flags. -/
+theorem pick_product {g : Kraken.X64.Reg w} {o : RegOrMem w} {a b : w.type → MachineData → w.type}
+    (says : Allows W (fun _ => True) (o.interp k p fun v k => leavesProduct p g k (a v k) (b v k)))
+    (left : Leaves (o.interp k p fun v k => leavesProduct p g k (a v k) (b v k)) m) :
+    ∃ f : FreeAfterProduct, Allows W (· = m) (o.interp k p fun v k => putsProduct p g k (a v k) (b v k) f.status) :=
+  pick_interp (T := fun f v k => putsProduct p g k (a v k) (b v k) (FreeAfterProduct.status f)) says left
+    fun _ _ ⟨sf, zf, af, pf, left⟩ => ⟨⟨sf, zf, af, pf⟩, left.symm⟩
+
 /-- **`imul`**, with two or three operands: PF, AF, ZF and SF may take any values. -/
 theorem attains_imul {d : Option (RegOrMem w)} {l : RegOrMem w} {o : Operand w} {i : Instr}
     (t : imulInstr p d l o = some i) (ok : Fine l) (ok' : FineSource o) :
     Attains (Frees · .imul) (fun _ => True) p (.imul d l o) i := by
   unfold imulInstr at t
   split at t <;> cases t
-  · rename_i g o
+  case h_1 g o | h_2 g o =>
     refine .intro (fun _ => id) fun s W k r x frees _ strict h calm says m left => ?_
-    let u (k : MachineData) (v : BitVec 32) (t : Bool → StatusFlags) : Effects :=
-      let a := k.regs.get (.low g .W32)
-      .done ⟨{ k.setReg (.low g .W32) (a * v) with
-        status := t ((a * v).signed != a.signed * v.signed) }, p.upper⟩
-    let rest (v : BitVec 32) (k : MachineData) : Effects :=
-      .undefined fun sf => .undefined fun zf => .undefined fun af => .undefined fun pf =>
-        u k v fun c => ⟨c, pf, af, zf, sf, c⟩
-    replace says : Allows W (fun _ => True) (o.interp k p rest) := by cases o <;> exact says
-    replace left : Leaves (o.interp k p rest) m := by cases o <;> exact left
-    have ⟨f, a⟩ : ∃ f : FreeAfterProduct, Allows W (· = m) (o.interp k p fun v k => u k v f.status) := by
-      refine pick_interp (T := fun (f : FreeAfterProduct) v k => u k v f.status) says left fun v _ left => ?_
-      obtain ⟨sf, zf, af, pf, left⟩ := left
-      exact ⟨⟨sf, zf, af, pf⟩, left.symm⟩
-    refine .step rfl (.via strict calm (h.readReg (.low g .W32) ?_))
-    intro calm
-    refine .via strict calm (h.read ok' a fun v y h a => ?_)
-    intro calm
-    refine .bind (h.lowProduct (n := 32) calm frees (by decide) (t := f.status _) rfl rfl) ?_
+    have ⟨f, a⟩ := pick_product (g := .low g (widthOf o)) (o := o) (a := fun _ k => k.regs.get (.low g (widthOf o)))
+      (b := fun v _ => v) says left
+    refine .step rfl ?_
+    by_rule (h.readReg (.low g (widthOf o)) ?_)
+    by_rule (h.read ok' a fun v y h a => ?_)
+    refine .bind (h.lowProduct calm frees (by decide) (t := f.status _) rfl rfl) ?_
     rintro _ r' _ calm ⟨rfl, rfl, h⟩
-    exact .of_runs strict calm (h.writeReg (.low g .W32) _ fun r' h => h.ends a)
-  · rename_i g o
+    exact .of_runs strict calm (h.writeReg (.low g (widthOf o)) _ fun r' h => h.ends a)
+  case h_3 g o v | h_4 g o v =>
     refine .intro (fun _ => id) fun s W k r x frees _ strict h calm says m left => ?_
-    let u (k : MachineData) (v : BitVec 64) (t : Bool → StatusFlags) : Effects :=
-      let a := k.regs.get (.low g .W64)
-      .done ⟨{ k.setReg (.low g .W64) (a * v) with
-        status := t ((a * v).signed != a.signed * v.signed) }, p.upper⟩
-    let rest (v : BitVec 64) (k : MachineData) : Effects :=
-      .undefined fun sf => .undefined fun zf => .undefined fun af => .undefined fun pf =>
-        u k v fun c => ⟨c, pf, af, zf, sf, c⟩
-    replace says : Allows W (fun _ => True) (o.interp k p rest) := by cases o <;> exact says
-    replace left : Leaves (o.interp k p rest) m := by cases o <;> exact left
-    have ⟨f, a⟩ : ∃ f : FreeAfterProduct, Allows W (· = m) (o.interp k p fun v k => u k v f.status) := by
-      refine pick_interp (T := fun (f : FreeAfterProduct) v k => u k v f.status) says left fun v _ left => ?_
-      obtain ⟨sf, zf, af, pf, left⟩ := left
-      exact ⟨⟨sf, zf, af, pf⟩, left.symm⟩
-    refine .step rfl (.via strict calm (h.readReg (.low g .W64) ?_))
-    intro calm
-    refine .via strict calm (h.read ok' a fun v y h a => ?_)
-    intro calm
-    refine .bind (h.lowProduct (n := 64) calm frees (by decide) (t := f.status _) rfl rfl) ?_
+    have ⟨f, a⟩ := pick_product (g := .low g (widthOf o)) (o := o) (a := fun a _ => a)
+      (b := fun _ _ => constant p (widthOf o) v) says left
+    refine .step rfl ?_
+    by_rule (h.read ok a fun a y h e => ?_)
+    refine .bind (h.lowProduct calm frees (by decide) (t := f.status _) rfl rfl) ?_
     rintro _ r' _ calm ⟨rfl, rfl, h⟩
-    exact .of_runs strict calm (h.writeReg (.low g .W64) _ fun r' h => h.ends a)
-  · rename_i g o v
-    refine .intro (fun _ => id) fun s W k r x frees _ strict h calm says m left => ?_
-    let u (k : MachineData) (a : BitVec 32) (t : Bool → StatusFlags) : Effects := .done
-      ⟨{ k.setReg (.low g .W32) (a * constant p .W32 v) with
-        status := t ((a * constant p .W32 v).signed != a.signed * (constant p .W32 v).signed) }, p.upper⟩
-    let rest (a : BitVec 32) (k : MachineData) : Effects :=
-      .undefined fun sf => .undefined fun zf => .undefined fun af => .undefined fun pf =>
-        u k a fun c => ⟨c, pf, af, zf, sf, c⟩
-    replace says : Allows W (fun _ => True) (o.interp k p rest) := says
-    replace left : Leaves (o.interp k p rest) m := left
-    have ⟨f, a⟩ : ∃ f : FreeAfterProduct, Allows W (· = m) (o.interp k p fun a k => u k a f.status) := by
-      refine pick_interp (T := fun (f : FreeAfterProduct) a k => u k a f.status) says left fun v _ left => ?_
-      obtain ⟨sf, zf, af, pf, left⟩ := left
-      exact ⟨⟨sf, zf, af, pf⟩, left.symm⟩
-    refine .step rfl (.via strict calm (h.read ok a fun a y h e => ?_))
-    intro calm
-    refine .bind (h.lowProduct (n := 32) calm frees (by decide) (t := f.status _) rfl rfl) ?_
-    rintro _ r' _ calm ⟨rfl, rfl, h⟩
-    exact .of_runs strict calm (h.writeReg (.low g .W32) _ fun r' h => h.ends e)
-  · rename_i g o v
-    refine .intro (fun _ => id) fun s W k r x frees _ strict h calm says m left => ?_
-    let u (k : MachineData) (a : BitVec 64) (t : Bool → StatusFlags) : Effects := .done
-      ⟨{ k.setReg (.low g .W64) (a * constant p .W64 v) with
-        status := t ((a * constant p .W64 v).signed != a.signed * (constant p .W64 v).signed) }, p.upper⟩
-    let rest (a : BitVec 64) (k : MachineData) : Effects :=
-      .undefined fun sf => .undefined fun zf => .undefined fun af => .undefined fun pf =>
-        u k a fun c => ⟨c, pf, af, zf, sf, c⟩
-    replace says : Allows W (fun _ => True) (o.interp k p rest) := says
-    replace left : Leaves (o.interp k p rest) m := left
-    have ⟨f, a⟩ : ∃ f : FreeAfterProduct, Allows W (· = m) (o.interp k p fun a k => u k a f.status) := by
-      refine pick_interp (T := fun (f : FreeAfterProduct) a k => u k a f.status) says left fun v _ left => ?_
-      obtain ⟨sf, zf, af, pf, left⟩ := left
-      exact ⟨⟨sf, zf, af, pf⟩, left.symm⟩
-    refine .step rfl (.via strict calm (h.read ok a fun a y h e => ?_))
-    intro calm
-    refine .bind (h.lowProduct (n := 64) calm frees (by decide) (t := f.status _) rfl rfl) ?_
-    rintro _ r' _ calm ⟨rfl, rfl, h⟩
-    exact .of_runs strict calm (h.writeReg (.low g .W64) _ fun r' h => h.ends e)
+    exact .of_runs strict calm (h.writeReg (.low g (widthOf o)) _ fun r' h => h.ends e)
 
 /-! ## Division -/
 
@@ -216,24 +165,20 @@ theorem attains_div {o : RegOrMem w} {i : Instr} (t : divInstr p o = some i) (ok
       split at a
       · exact a.elim
       · rename_i no
-        rw [if_neg no] at left
+        rw [ite_eq_right no] at left
         obtain ⟨status, left⟩ := left
         refine ⟨status, ?_⟩
-        rw [if_neg no]
+        rw [ite_eq_right no]
         exact left.symm
-    refine .step rfl (.via strict calm (h.readReg (.low .rdx (widthOf o)) ?_))
-    intro calm
-    refine .via strict calm (h.readReg (.low .rax (widthOf o)) ?_)
-    intro calm
-    refine .via strict calm (h.read ok a fun b y h a => ?_)
-    intro calm
+    refine .step rfl ?_
+    by_rule (h.readReg (.low .rdx (widthOf o)) ?_)
+    by_rule (h.readReg (.low .rax (widthOf o)) ?_)
+    by_rule (h.read ok a fun b y h a => ?_)
     obtain ⟨some, small, a⟩ := Allows.divides a
     obtain ⟨fine, eq, em⟩ := quotient some small
     refine .step (when_false fine) ?_
-    refine .via strict calm (h.writeReg (.low .rax (widthOf o)) _ fun r' h => ?_)
-    intro calm
-    refine .via strict calm (h.writeReg (.low .rdx (widthOf o)) _ fun r' h => ?_)
-    intro calm
+    by_rule (h.writeReg (.low .rax (widthOf o)) _ fun r' h => ?_)
+    by_rule (h.writeReg (.low .rdx (widthOf o)) _ fun r' h => ?_)
     exact h.reach calm (undefined_sets frees) (t := f) trivial (results (post := (· = m)) eq em a)
 
 /-! ## Scans -/
@@ -261,7 +206,7 @@ theorem can_index {z : Size} {g : Gpr} {v : Bits z.bits} (zero : v.toNat = 0) (c
     Can s (writeIndex .high z g v) r x fun _ r' y => r = r' ∧ x = y := by
   refine .step rfl ?_
   dsimp only
-  rw [if_pos (beq_iff_eq.2 zero)]
+  rw [ite_eq_left (beq_iff_eq.2 zero)]
   by_cases b32 : z = .b32
   · subst b32
     refine .bind (can_shows (Q := fun b r' y => false = b ∧ r = r' ∧ x = y) keeps calm ⟨rfl, rfl, rfl⟩) ?_
@@ -287,19 +232,18 @@ theorem attains_bsr {g : Kraken.X64.Reg w} {o : RegOrMem w} {i : Instr} (t : bsr
     replace left : Leaves (o.interp k p fun v k => .undefined (u v k)) m := left
     have ⟨f, a⟩ : ∃ status, Allows W (· = m) (o.interp k p fun v k => u v k status) :=
       pick_interp (T := fun status v k => u v k status) says left fun v _ ⟨status, left⟩ => ⟨status, left.symm⟩
-    refine .step rfl (.via strict calm (h.read ok a fun v y h a => ?_))
-    intro calm
+    refine .step rfl ?_
+    by_rule (h.read ok a fun v y h a => ?_)
     dsimp only [u] at a
     by_cases zero : v = 0
-    · rw [if_pos (beq_iff_eq.2 zero)] at a
+    · rw [ite_eq_left (beq_iff_eq.2 zero)] at a
       refine .bind (can_index (congrArg BitVec.toNat zero) calm here.keeps) ?_
       rintro _ _ _ calm ⟨rfl, rfl⟩
       exact h.reach calm (scan_sets here.amd here.frees) (t := { f with zf := v == 0 }) (by subst zero; rfl) a
     · have pos : BitVec.toNat v ≠ 0 := fun e => zero (BitVec.eq_of_toNat_eq e)
-      rw [if_neg (by simpa using zero), ← log2_clz zero (by decide)] at a
-      refine .via strict calm (runs_index (fun e => absurd e pos) fun _ =>
+      rw [ite_eq_right (by simpa using zero), ← log2_clz zero (by decide)] at a
+      by_rule (runs_index (fun e => absurd e pos) fun _ =>
         h.writeReg (.low g (widthOf o)) (BitVec.ofNat (widthOf o).bits (Nat.log2 (BitVec.toNat v))) fun r' h => ?_)
-      intro calm
       exact h.reach calm (scan_sets here.amd here.frees) (t := { f with zf := v == 0 })
         ((beq_false_of_ne zero).trans (beq_false_of_ne pos).symm) a
 

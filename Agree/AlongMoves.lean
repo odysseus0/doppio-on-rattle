@@ -90,7 +90,7 @@ theorem rip_disp (w : Width) (l u u' : Int64) (i : Int) :
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_ofInt, BitVec.toNat_ofInt]
   congr 1
-  cases w <;> simp only [Width.bits, Nat.reducePow, Nat.reduceMul, Int.reducePow] <;> omega
+  cases w <;> simp only [Width.bits, Nat.reducePow, Int.reducePow] <;> omega
 
 theorem same_addr {a : AddrExpr} (h : okAddr F a = true)
     (hF : ∀ l ∈ a.usedLabels, F l = true → @label! L₁ l = @label! L₂ l) : SameAddr L₁ L₂ p₁ p₂ a := by
@@ -176,15 +176,15 @@ theorem moves {i : Instr} (ok : okInstr F i = true) (hl : ∀ l ∈ i.usedLabels
     · -- a conditional jump
       rename_i cc l
       have e := hl l (by simp [Instr.usedLabels, Operation.usedLabels])
-      simp only [Instr.interp, Operation.interp, require_exec_access, AllS] at h ⊢
+      simp only [Instr.interp, Operation.interp, AllS] at h ⊢
       split at h <;> rename_i t
-      · rw [if_pos t]; rw [e] at h; exact h
-      · rw [if_neg t]; exact h
+      · rw [ite_eq_left t]; rw [e] at h; exact h
+      · rw [ite_eq_right t]; exact h
     · exact nomatch hr
     · -- a jump
       rename_i l
       have e := hl l (by simp [Instr.usedLabels, Operation.usedLabels, RelRegOrMem.usedLabels, ConstExpr.usedLabels])
-      simp only [Instr.interp, Operation.interp, require_exec_access, AllS, RelRegOrMem.interp, ConstExpr.interp!,
+      simp only [Instr.interp, Operation.interp, AllS, RelRegOrMem.interp, ConstExpr.interp!,
         rel_target] at h ⊢
       rw [e] at h
       exact h
@@ -192,7 +192,7 @@ theorem moves {i : Instr} (ok : okInstr F i = true) (hl : ∀ l ∈ i.usedLabels
       rename_i l
       have e := hl l (by simp [Instr.usedLabels, Operation.usedLabels, RelRegOrMem.usedLabels, ConstExpr.usedLabels])
       have e' := hc rfl
-      simp only [Instr.interp, Operation.interp, require_exec_access, AllS, RelRegOrMem.interp, ConstExpr.interp!,
+      simp only [Instr.interp, Operation.interp, AllS, RelRegOrMem.interp, ConstExpr.interp!,
         rel_target] at h ⊢
       rw [e'] at h
       refine gives_store (Q := Q) (fun s => ?_) h
@@ -204,7 +204,7 @@ theorem moves {i : Instr} (ok : okInstr F i = true) (hl : ∀ l ∈ i.usedLabels
     · -- all others
       have same : SameOp L₁ L₂ ⟨a, b⟩ ⟨g a, g b⟩ op := same_op ok fun l hm hf =>
         (hF l (by simpa [Instr.usedLabels] using hm) hf).symm.trans (hl l (by simpa [Instr.usedLabels] using hm)).symm
-      simp only [Instr.interp, require_exec_access, AllS] at h ⊢
+      simp only [Instr.interp, AllS] at h ⊢
       rw [← same.interp (z := ⟨z⟩) (jmp := fun a s => .done ⟨s, a⟩)] at h
       letI := L₁
       letI : AddressSize := ⟨z⟩

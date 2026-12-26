@@ -43,11 +43,11 @@ theorem exists_memory (byte : Nat → Option Byte) (n : Nat) : ∃ d : DataMem, 
     | none =>
       refine ⟨d, fun la => (h la).trans ?_⟩
       by_cases at_ : la.toNat = n
-      · rw [if_neg (by omega), if_pos (by omega), at_, e]
+      · rw [ite_eq_right (by omega), ite_eq_left (by omega), at_, e]
         rfl
       · by_cases low : la.toNat < n
-        · rw [if_pos low, if_pos (by omega)]
-        · rw [if_neg low, if_neg (by omega)]
+        · rw [ite_eq_left low, ite_eq_left (by omega)]
+        · rw [ite_eq_right low, ite_eq_right (by omega)]
     | some b =>
       by_cases small : n < 2 ^ 64
       · refine ⟨d.insert (BitVec.ofNat 64 n) (.ofBitVec b), fun la => ?_⟩
@@ -55,17 +55,17 @@ theorem exists_memory (byte : Nat → Option Byte) (n : Nat) : ∃ d : DataMem, 
         by_cases at_ : la.toNat = n
         · have : BitVec.ofNat 64 n = la := BitVec.eq_of_toNat_eq (by
             rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt small, at_])
-          rw [if_pos (beq_iff_eq.2 this), if_pos (by omega), at_, e]
+          rw [ite_eq_left (beq_iff_eq.2 this), ite_eq_left (by omega), at_, e]
           rfl
         · have : (BitVec.ofNat 64 n == la) = false := beq_eq_false_iff_ne.2 fun same => at_ (by
             rw [← same, BitVec.toNat_ofNat, Nat.mod_eq_of_lt small])
-          rw [this, if_neg Bool.false_ne_true]
+          rw [this, ite_eq_right Bool.false_ne_true]
           by_cases low : la.toNat < n
-          · rw [if_pos low, if_pos (by omega)]
-          · rw [if_neg low, if_neg (by omega)]
+          · rw [ite_eq_left low, ite_eq_left (by omega)]
+          · rw [ite_eq_right low, ite_eq_right (by omega)]
       · refine ⟨d, fun la => (h la).trans ?_⟩
         have := la.isLt
-        rw [if_pos (by omega), if_pos (by omega)]
+        rw [ite_eq_left (by omega), ite_eq_left (by omega)]
 
 /-- The bytes that the process can read. -/
 noncomputable def startMemory (x : ProcessImage) : DataMem := Classical.choose (exists_memory x.byteAt (2 ^ 47))
@@ -276,7 +276,7 @@ theorem start_entry (l : x.Valid boot doppioFile launch) (room : 8 ≤ launch.st
     have ⟨same, _⟩ := segment_sizes member
     have ⟨⟨_, page⟩, held, _⟩ := segment_at l member small
     have low := byteAt_low l held
-    rw [start_get l, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), held, if_pos (same ▸ small)]
+    rw [start_get l, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), held, ite_eq_left (same ▸ small)]
     rfl
   aligned := by
     obtain ⟨layout, laid⟩ := l.argBlock
@@ -339,7 +339,7 @@ theorem code_start (l : x.Valid boot doppioFile launch) (apart : x.pages.space.A
   · exact one textSegment (by rw [binary_loaded]; simp) rfl
 
 /-- **The memory of the two start states agrees**, and the process may write the 8 bytes below the stack pointer. -/
-theorem memory_start (l : x.Valid boot doppioFile launch) (apart : x.pages.space.Apart)
+theorem memory_start (l : x.Valid boot doppioFile launch)
     (room : 8 ≤ launch.stackBytes) {s : WpEnv} (space : s.space = x.pages.space)
     (footprint : s.footprint = rights x.pages.space) :
     MemRel s (fun la => Doppio.Writable (start x) la.toNat) (start x).m.data.dmem x.contents where
@@ -373,12 +373,11 @@ variable {ω : Type}
 universe w
 
 /-- What stays as the loader left it: `Base` for the start state. -/
-noncomputable def startBase (l : x.Valid boot doppioFile launch) (well : WellFormed (x.machine boot launch))
-    (output : 1 ∈ launch.descriptors ∧ 2 ∈ launch.descriptors) : Base binary (start x) :=
-  baseOf l well (fun _ => (start_mem l).2) (fun la inside => by
+noncomputable def startBase (l : x.Valid boot doppioFile launch) : Base binary (start x) :=
+  baseOf l (fun _ => (start_mem l).2) (fun la inside => by
     have there := (image_below l inside).2
     obtain ⟨a, found⟩ := Option.isSome_iff_exists.1 there
-    exact ⟨byteAt_low l (b := x.contents.get a) (by rw [ProcessImage.byteAt, found]; rfl), there⟩) output
+    exact ⟨byteAt_low l (b := x.contents.get a) (by rw [ProcessImage.byteAt, found]; rfl), there⟩)
 
 /-- **The process that Rattle's `execve` makes from Doppio's binary agrees with the start state**, and the invariant of
 the kernel holds of it. The launch must let the six calls pass, have descriptors 1 and 2 open, map the 8 bytes below the
@@ -388,7 +387,7 @@ theorem start_here (l : x.Valid boot doppioFile launch) (well : WellFormed (x.ma
     (passes : ∀ c ∈ .exit_group :: doppioCalls, launch.seccomp.Passes c)
     (loose : launch.lowestFds = false ∧ launch.fdLimit = none ∧ launch.keepsIds = false)
     (waits : Prop) (subset : InstrSet) (config : UserConfig) (scope : Scope) (W : World interface ω) (side : Side) :
-    Here ((surroundings.{w} (startBase l well output) (arguments launch) waits code subset config scope W).setup
+    Here ((surroundings.{w} (startBase l) (arguments launch) waits code subset config scope W).setup
       binary (arguments launch) (start x) side) (start x) x.regs ⟨x.state boot launch, x.contents, []⟩ where
   plain := entry_plain l.regs
   quiet := quiet_start (passes _ (.head _))
@@ -396,7 +395,7 @@ theorem start_here (l : x.Valid boot doppioFile launch) (well : WellFormed (x.ma
   gpr r := by
     cases r <;> first | rfl | exact l.regs.zeroed _ nofun
   flags := l.regs.flags
-  mem _ space footprint := memory_start l (space_apart well rfl) room space footprint
+  mem _ space footprint := memory_start l room space footprint
   rip := by
     have ⟨_, elf, base, static⟩ := image_doppio l
     have rip := l.regs.rip

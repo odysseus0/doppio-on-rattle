@@ -189,10 +189,7 @@ theorem answers_write (honest : Honest W B.thread B.descriptors waits)
   intro p u v next mid _ number touch calls outcome here w rcx r11 plain entry
   have l : Linked B p.input v := here.link
   have quiet : Quiet v.kernel B.thread := here.quiet
-  have held : w.gpr.get .rax = p.m.data.regs.rax.toBitVec := here.reg entry .rax
-  have rdi : w.gpr.get .rdi = p.m.data.regs.rdi.toBitVec := here.reg entry .rdi
-  have rsi : w.gpr.get .rsi = p.m.data.regs.rsi.toBitVec := here.reg entry .rsi
-  have rdx : w.gpr.get .rdx = p.m.data.regs.rdx.toBitVec := here.reg entry .rdx
+  have ⟨held, rdi, rsi, rdx, _, _⟩ := here.arguments entry
   have some : 0 < p.m.data.regs.rdx.toNat := facts _ calls
   obtain ⟨which, inside⟩ := touch
   obtain ⟨t, fds, table⟩ := l.table

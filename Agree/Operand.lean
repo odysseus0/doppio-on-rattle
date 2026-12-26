@@ -5,7 +5,8 @@ public import Agree.Memory
 /-!
 # Operands
 
-The translation of Kraken's operands, and rules for reading, writing and updating them.
+Kraken's addresses in Rattle's syntax (`address`), and rules for reading, writing and updating operands. The lemmas
+`covers_…` are made of these rules, so that they need not look at how either model computes an address.
 -/
 
 @[expose] public section
@@ -190,7 +191,7 @@ theorem write_register {env : Env} (g : Kraken.X64.Reg w) (v : BitVec w.bits)
     rw [Table.get_set, get_set64, ← gprs c]
     by_cases h : c = b
     · subst h; simp
-    · rw [if_neg h, if_neg]
+    · rw [ite_eq_right h, ite_eq_right]
       simpa using fun e => h (gpr_injective _ _ e)
   cases g with
   | low g w =>

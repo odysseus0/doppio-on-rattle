@@ -1,9 +1,8 @@
-import Agree.AcceptBinary
-import Agree.AcceptSweep
+import Agree.Accept
 import Agree.All
 import Agree.Along
 import Agree.AlongBytes
-import Agree.AlongCalls
+import Agree.AlongCopies
 import Agree.AlongFamily
 import Agree.AlongHome
 import Agree.AlongLayout
@@ -12,7 +11,6 @@ import Agree.AlongMoves
 import Agree.AlongPlace
 import Agree.AlongRuns
 import Agree.AlongSide
-import Agree.AlongSweep
 import Agree.AlongTwin
 import Agree.Arithmetic
 import Agree.Branch
@@ -28,7 +26,6 @@ import Agree.ConverseFlags
 import Agree.ConverseMeasured
 import Agree.ConverseProducts
 import Agree.ConverseShifts
-import Agree.DecodeBinary
 import Agree.DecodeCheck
 import Agree.DecodeInstances
 import Agree.DecodePrefix
@@ -50,13 +47,10 @@ import Agree.DecodeStrings14
 import Agree.DecodeStrings15
 import Agree.DecodeStrings16
 import Agree.DecodeStrings17
-import Agree.DecodeSweep
 import Agree.DecodeTable
-import Agree.DecodeText0
-import Agree.DecodeText1
-import Agree.DecodeText2
-import Agree.DecodeText3
 import Agree.DecodeTranslate
+import Agree.DecodeTree
+import Agree.DoppioStep
 import Agree.Final
 import Agree.Flags
 import Agree.Instructions
@@ -66,9 +60,13 @@ import Agree.Operand
 import Agree.Pages
 import Agree.Pieces
 import Agree.ProcessAgain
+import Agree.ProcessBuffer
+import Agree.ProcessDescriptors
+import Agree.ProcessDiscard
 import Agree.ProcessDoppio
 import Agree.ProcessEntry
 import Agree.ProcessEntryFile
+import Agree.ProcessFrames
 import Agree.ProcessKernel
 import Agree.ProcessKernelCalls
 import Agree.ProcessKernelStart
@@ -76,8 +74,12 @@ import Agree.ProcessLinux
 import Agree.ProcessMadvise
 import Agree.ProcessMmap
 import Agree.ProcessOpenat
+import Agree.ProcessPages
 import Agree.ProcessRead
+import Agree.ProcessRecord
+import Agree.ProcessReply
 import Agree.ProcessRun
+import Agree.ProcessSpace
 import Agree.ProcessStart
 import Agree.ProcessStep
 import Agree.ProcessWrite
@@ -89,5 +91,12 @@ import Agree.Scan
 import Agree.ScanWitness
 import Agree.Shifts
 import Agree.Stack
+import Agree.Sweep
+import Agree.SweepBinary
+import Agree.SweepText0
+import Agree.SweepText1
+import Agree.SweepText2
+import Agree.SweepText3
+import Agree.Swept
 
 /-! Every module of the project. Written by `harness/gen_root.sh`. -/

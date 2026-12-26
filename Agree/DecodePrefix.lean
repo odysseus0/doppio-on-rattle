@@ -44,8 +44,8 @@ theorem Local.ite {α : Type} {c : Prop} {inst : List Nat → Decidable c}
   intro bs a rest h more
   dsimp only at h ⊢
   by_cases k : c
-  · rw [if_pos k] at h ⊢; exact hf _ _ _ h more
-  · rw [if_neg k] at h ⊢; exact hg _ _ _ h more
+  · rw [ite_eq_left k] at h ⊢; exact hf _ _ _ h more
+  · rw [ite_eq_right k] at h ⊢; exact hg _ _ _ h more
 
 theorem Local.bindIte {α β : Type} {c : Prop} {inst : List Nat → Decidable c}
     {f : List Nat → Option (α × List Nat)} {g : α × List Nat → Option (β × List Nat)}
@@ -54,8 +54,8 @@ theorem Local.bindIte {α β : Type} {c : Prop} {inst : List Nat → Decidable c
   intro bs a rest h more
   dsimp only at h ⊢
   by_cases k : c
-  · simp only [if_pos k] at h ⊢; exact hf.bind hg _ _ _ h more
-  · simp only [if_neg k] at h
+  · simp only [ite_eq_left k] at h ⊢; exact hf.bind hg _ _ _ h more
+  · simp only [ite_eq_right k] at h
     obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
     cases h
 
@@ -86,25 +86,25 @@ theorem local_modrm' (p : Prefixes) : Local (modrm' p) := by
   | cons b bs =>
     dsimp only [List.cons_append] at h ⊢
     by_cases c : b / 64 = 3
-    · rw [if_pos c] at h ⊢
+    · rw [ite_eq_left c] at h ⊢
       cases h; rfl
-    rw [if_neg c] at h ⊢
+    rw [ite_eq_right c] at h ⊢
     by_cases c : b % 8 = 4
-    · rw [if_pos c] at h ⊢
+    · rw [ite_eq_left c] at h ⊢
       cases bs with
       | nil => cases h
       | cons s bs =>
         dsimp only [List.cons_append] at h ⊢
         by_cases c : s % 8 = 5 ∧ b / 64 = 0
-        · rw [if_pos c] at h ⊢
+        · rw [ite_eq_left c] at h ⊢
           exact mem _ _ _ _ _ _ _ h more
-        · rw [if_neg c] at h ⊢
+        · rw [ite_eq_right c] at h ⊢
           exact mem _ _ _ _ _ _ _ h more
-    rw [if_neg c] at h ⊢
+    rw [ite_eq_right c] at h ⊢
     by_cases c : b % 8 = 5 ∧ b / 64 = 0
-    · rw [if_pos c] at h ⊢
+    · rw [ite_eq_left c] at h ⊢
       exact mem _ _ _ _ _ _ _ h more
-    · rw [if_neg c] at h ⊢
+    · rw [ite_eq_right c] at h ⊢
       exact mem _ _ _ _ _ _ _ h more
 
 theorem Local.modrm {β : Type} {p : Prefixes} {g : Nat × RM × List Nat → Option (β × List Nat)}
@@ -188,10 +188,10 @@ theorem prefixes_append {bs : List Nat} {p : Prefixes} {b : Nat} {body : List Na
       unfold rexPrefix at h ⊢
       dsimp only [List.cons_append] at h ⊢
       by_cases k : 0x40 ≤ c ∧ c < 0x50
-      · rw [if_pos k] at h ⊢
+      · rw [ite_eq_left k] at h ⊢
         obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
         rfl
-      · rw [if_neg k] at h ⊢
+      · rw [ite_eq_right k] at h ⊢
         obtain ⟨rfl, e⟩ := Prod.mk.inj h
         cases e; rfl
   rw [prefixes_eq] at h ⊢
@@ -228,22 +228,22 @@ theorem decode_append {bs : List Nat} {d : Decoded} {n : Nat} (h : decode bs = s
     obtain ⟨⟨d', rest⟩, out, h⟩ := Option.bind_eq_some_iff.mp h
     refine Option.bind_eq_some_iff.mpr ⟨(d', rest ++ more), ?_, ?_⟩
     · by_cases k : op = 0x0F
-      · rw [if_pos k] at out ⊢
+      · rw [ite_eq_left k] at out ⊢
         cases body with
         | nil => cases out
         | cons op body => exact local_row0F _ _ _ _ _ out more
-      · rw [if_neg k] at out ⊢
+      · rw [ite_eq_right k] at out ⊢
         exact local_row _ _ _ _ _ out more
     · dsimp only at h ⊢
       rw [show (bs ++ more).length - (rest ++ more).length = bs.length - rest.length by
         simp only [List.length_append]; omega]
       by_cases k : p.opsize = true ∧ ¬ d'.wide16 = true
-      · rw [if_pos k] at h; cases h
-      · rw [if_neg k] at h ⊢
+      · rw [ite_eq_left k] at h; cases h
+      · rw [ite_eq_right k] at h ⊢
         by_cases k : rest.length < bs.length
-        · rw [if_pos k] at h
-          rw [if_pos (by simp only [List.length_append]; omega)]
+        · rw [ite_eq_left k] at h
+          rw [ite_eq_left (by simp only [List.length_append]; omega)]
           exact h
-        · rw [if_neg k] at h; cases h
+        · rw [ite_eq_right k] at h; cases h
 
 end Agree.Decode

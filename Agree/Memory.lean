@@ -25,6 +25,19 @@ def Value (d : DataMem) (addr : BitVec 64) (w : Width) (v : BitVec w.bits) : Pro
   ∀ i, i < w.bytes → ∃ b : UInt8, d[addr + BitVec.ofNat 64 i]? = some b ∧
     b.toBitVec = Bits.lane v 8 i
 
+/-- A value in memory is unique. -/
+theorem Value.unique {w : Width} {d : DataMem} {a : BitVec 64} {u v : BitVec w.bits}
+    (h : Value d a w u) (h' : Value d a w v) : u = v := by
+  refine BitVec.eq_of_getLsbD_eq fun i lt => ?_
+  have small : i / 8 < w.bytes := by cases w <;> simp only [Width.bits, Width.bytes] at lt ⊢ <;> omega
+  obtain ⟨b, e, l⟩ := h (i / 8) small
+  obtain ⟨b', e', l'⟩ := h' (i / 8) small
+  rw [e] at e'
+  cases e'
+  have same := congrArg (·.getLsbD (i % 8)) (l.symm.trans l')
+  simp only [getLsbD_lane _ _ _ (Nat.mod_lt i (by decide))] at same
+  rwa [show 8 * (i / 8) + i % 8 = i by omega] at same
+
 theorem mapM_id {α : Type} {xs : List (Option α)} {ys : List α} (h : xs.mapM id = some ys) :
     xs = ys.map some := by
   induction xs generalizing ys with
@@ -186,12 +199,6 @@ theorem Setting.same {s : WpEnv} (t : Setting s late x) (saved : y.saved = x.sav
 
 theorem Setting.again {s : WpEnv} (t : Setting s late x) : s.Restarts x :=
   fun la acc cause => t.restarts _ la acc cause t.unchanged
-
-/-- As if the fault had come with other flags. -/
-theorem Setting.withFlags {s : WpEnv} (t : Setting s late x) {f : Flags} (ok : late f) :
-    Setting s late { x with saved := { x.saved with flags := f } } :=
-  ⟨t.apart, ⟨t.plain.code, t.plain.noStep, t.plain.noAlignment, t.plain.keys, t.plain.data,
-    t.plain.base⟩, t.calm, ok, t.restarts⟩
 
 theorem lane_word {v : w.type} {i : Nat} : Bits.lane (word v) 8 i = Bits.lane v 8 i := by
   cases w <;> rfl

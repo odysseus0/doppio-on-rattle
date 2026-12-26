@@ -34,12 +34,6 @@ theorem get_write_outside {bytes : Bytes} {a : PAddr} (no : a ∉ bytes.loc) :
     (m.write bytes).get a = m.get a := by
   rw [Contents.get_write, written_outside no]
 
-/-- Code stays where it is and as it is. -/
-theorem KeptFrom.code {space : AddressSpace} {f : Footprint} {m' : Contents} (kept : KeptFrom f m m')
-    (valid : f.Valid) {la : Nat} {bytes : List Byte} (h : PointsTo space f m .execute la bytes) :
-    PointsTo space f m' .execute la bytes :=
-  h.congr fun _ a _ _ allowed => kept a (valid a allowed).2
-
 theorem KeptFrom.write {f : Footprint} {bytes : Bytes} (own : f.Writes bytes.loc) :
     KeptFrom f m (m.write bytes) := by
   intro a no

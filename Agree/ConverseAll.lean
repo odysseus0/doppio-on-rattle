@@ -118,28 +118,6 @@ theorem fits_of_returns {k : MachineData} (other : isBsr op = false) (h : Return
   case ret => exact h
   all_goals trivial
 
-theorem imul_eq {d : Option (RegOrMem w)} {l : RegOrMem w} {o : Operand w} (wide : w = .W32 ∨ w = .W64)
-    (a : plainRegMem l = true) (a' : plainOperand o = true) : imulInstr p d l o = Decode.imul d l o := by
-  rcases wide with rfl | rfl <;> cases o with
-  | regOrMem o =>
-    cases d with
-    | some d => cases d with
-      | reg g => cases g; rfl
-      | mem => rfl
-    | none => cases l with
-      | reg g => cases g; simp only [imulInstr, Decode.imul, regMem_eq (p := p) (o := o) a']
-      | mem => rfl
-  | imm v =>
-    cases d with
-    | some d => cases d with
-      | reg g =>
-        cases g
-        simp only [imulInstr, Decode.imul, regMem_eq (p := p) a, constant_eq (p := p) (c := v) a']
-      | mem => rfl
-    | none => cases l with
-      | reg g => cases g; rfl
-      | mem => rfl
-
 /-- **The converse for every operation of the binary.** Rattle's model allows each outcome that Kraken's model allows,
 on every processor known only from its manual; for `bsr` it must be AMD's. -/
 theorem attains_operation (t : Decode.operation op = some i) (a : acceptsOperation p.upper op = true) :
@@ -196,27 +174,16 @@ theorem attains_operation (t : Decode.operation op = some i) (a : acceptsOperati
       have ⟨a, a'⟩ := two a
       exact (attains_imul ((imul_eq wide a a').trans t) (fine a) (fineSource a')).weaken (fun _ h => h.1.imul)
         fun _ _ => trivial
-    case shl d c =>
+    case shl d c | shr d c | sar d c =>
       cases d with
       | mem => cases w <;> cases a
       | reg g =>
         have size : w = .W32 ∨ w = .W64 := by cases w <;> first | exact .inl rfl | exact .inr rfl | cases a
         have a : plainCount c = true := by cases w <;> first | exact a | cases a
-        exact (shift (op' := .shl) size t a).weaken (fun _ h => h.1.shifts) fun _ _ => trivial
-    case shr d c =>
-      cases d with
-      | mem => cases w <;> cases a
-      | reg g =>
-        have size : w = .W32 ∨ w = .W64 := by cases w <;> first | exact .inl rfl | exact .inr rfl | cases a
-        have a : plainCount c = true := by cases w <;> first | exact a | cases a
-        exact (shift (op' := .shr) size t a).weaken (fun _ h => h.1.shifts) fun _ _ => trivial
-    case sar d c =>
-      cases d with
-      | mem => cases w <;> cases a
-      | reg g =>
-        have size : w = .W32 ∨ w = .W64 := by cases w <;> first | exact .inl rfl | exact .inr rfl | cases a
-        have a : plainCount c = true := by cases w <;> first | exact a | cases a
-        exact (shift (op' := .sar) size t a).weaken (fun _ h => h.1.shifts) fun _ _ => trivial
+        first
+          | exact (shift (op' := .shl) size t a).weaken (fun _ h => h.1.shifts) fun _ _ => trivial
+          | exact (shift (op' := .shr) size t a).weaken (fun _ h => h.1.shifts) fun _ _ => trivial
+          | exact (shift (op' := .sar) size t a).weaken (fun _ h => h.1.shifts) fun _ _ => trivial
     case xchg d g =>
       cases d with
       | mem => cases a
@@ -298,20 +265,10 @@ which Kraken's model does not have. -/
 theorem agrees_binary {pc next : Int64} {d : Decoded} (start : Starts pc) (e : binary.fetch pc = some (d, next)) :
     ∃ i, translate d = some i ∧
       AgreesDecoded (fun s => s.config.cfg.Valid .manual ∧ (scansBits d = true → AmdByManual s)) ⟨pc, next⟩ d i := by
-  have one {s : Section} (which : s = startText ∨ s = text)
-      (agrees : ∀ {o}, Boundary s o → o < s.size → Decode.AgreeAt s o) (start : StartsIn s pc) :
-      ∃ i, translate d = some i := by
-    obtain ⟨o, boundary, lt, rfl⟩ := start
-    obtain ⟨n, dec, -, -⟩ := fetch_at which lt e
-    obtain ⟨d', n', i, dec', same, -⟩ := agrees boundary lt
-    rw [dec] at dec'
-    cases dec'
-    exact ⟨i, same⟩
-  have ⟨i, same⟩ : ∃ i, translate d = some i := by
-    rcases start with start | start
-    · exact one (.inl rfl) Decode.startText_agrees start
-    · exact one (.inr rfl) Decode.text_agrees start
-  have ok := start.accepts e
+  obtain ⟨i, same, ok⟩ : ∃ i, translate d = some i ∧ accepts next d = true := by
+    obtain ⟨s, -, o, n, -, rfl, -, passed⟩ := start.swept e
+    obtain ⟨i, same, -⟩ := passed.decodes
+    exact ⟨i, same, passed.accepted⟩
   refine ⟨i, same, ?_⟩
   cases d with
   | syscall => cases same; rfl

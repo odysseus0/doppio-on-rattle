@@ -4,6 +4,11 @@ public import Agree.Arithmetic
 
 /-!
 # Extensions, addresses, conditions and byte order
+
+The instructions that compute no flags: `movzx`, `movsx`, `lea`, `setcc`, `cmovcc`, `bswap` and
+`xchg`. For each, Kraken's model
+allows whatever Rattle's does. `cond_holds` says that the two models read the condition codes in the same way; the
+conditional jump needs it, too.
 -/
 
 @[expose] public section
@@ -89,8 +94,6 @@ theorem Held.cond (h : Held s W p r₀ x₀ k r x) (cc : CondCode) :
     (Agree.cond cc).holds r.flags = cc.interp k.status := by
   rw [show r.flags = _ from h.rel.flags, cond_holds]
 
-def setccOp (cc : CondCode) (d : RegOrMem .W8) : Operation .W8 := .setcc cc d
-
 theorem covers_setcc {cc : CondCode} {d : RegOrMem .W8} (ok : Fine d) :
     Covers p (.setcc cc d) (.bitOps (.setcc (cond cc) (regMem p d))) := by
   intro s late W post k r x h _ a
@@ -156,27 +159,25 @@ theorem toNat_join {m n : Nat} (x : BitVec m) (y : BitVec n) :
     (x ++ y).toNat = x.toNat * 2 ^ n + y.toNat := by
   rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt y.isLt, Nat.shiftLeft_eq]
 
-theorem reverse32 (x : BitVec 32) : reverseLanes 8 x =
-    (x.take 8 ++ x.extractLsb' 8 8 ++ x.extractLsb' 16 8 ++ x.drop 24).setWidth 32 := by
+/-- Turns the claim that two ways of putting the bytes of `x` together agree into one about numbers. -/
+local macro "bytes_of " x:ident : tactic => `(tactic| (
   refine BitVec.eq_of_toNat_eq ?_
-  have := x.isLt
+  have := BitVec.isLt $x
   simp only [reverseLanes, Bits.ofLanes, Bits.ofList, Bits.lane, Bits.slice, Bits.zext, List.range,
     List.range.loop, List.map, List.foldr, BitVec.drop, BitVec.take, BitVec.toNat_setWidth,
     BitVec.toNat_ofNat, BitVec.toNat_ushiftRight, BitVec.extractLsb'_toNat, toNat_join, Bits.toNat,
     Bits.ofNat, Nat.shiftRight_eq_div_pow]
-  simp only [Nat.reduceMul, Nat.reduceSub, Nat.reduceDiv, Nat.reducePow]
+  simp only [Nat.reduceMul, Nat.reduceSub, Nat.reduceDiv, Nat.reducePow, Nat.div_one]))
+
+theorem reverse32 (x : BitVec 32) : reverseLanes 8 x =
+    (x.take 8 ++ x.extractLsb' 8 8 ++ x.extractLsb' 16 8 ++ x.drop 24).setWidth 32 := by
+  bytes_of x
   omega
 
 theorem reverse64 (x : BitVec 64) : reverseLanes 8 x =
     (x.take 8 ++ x.extractLsb' 8 8 ++ x.extractLsb' 16 8 ++ x.extractLsb' 24 8 ++ x.extractLsb' 32 8 ++
       x.extractLsb' 40 8 ++ x.extractLsb' 48 8 ++ x.drop 56).setWidth 64 := by
-  refine BitVec.eq_of_toNat_eq ?_
-  have := x.isLt
-  simp only [reverseLanes, Bits.ofLanes, Bits.ofList, Bits.lane, Bits.slice, Bits.zext, List.range,
-    List.range.loop, List.map, List.foldr, BitVec.drop, BitVec.take, BitVec.toNat_setWidth,
-    BitVec.toNat_ofNat, BitVec.toNat_ushiftRight, BitVec.extractLsb'_toNat, toNat_join, Bits.toNat,
-    Bits.ofNat, Nat.shiftRight_eq_div_pow]
-  simp only [Nat.reduceMul, Nat.reduceSub, Nat.reduceDiv, Nat.reducePow, Nat.div_one]
+  bytes_of x
   generalize x.toNat / 72057594037927936 % 256 = b7
   generalize x.toNat / 281474976710656 % 256 = b6
   generalize x.toNat / 1099511627776 % 256 = b5

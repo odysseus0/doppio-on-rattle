@@ -1,8 +1,8 @@
--- The lemmas under "A call of a routine" follow Doppio's proof of `Placed.routine_runS` (Doppio/Safe/Process.lean),
--- Apache License 2.0, changed: they also say where each step is.
+-- The lemmas under "A call of a routine" follow Doppio's proofs of `Placed.routine_runS` and `exit_runS`
+-- (Doppio/Safe/Process.lean), Apache License 2.0, changed: they also say where each step is, and what else holds there.
 module
 
-public import Agree.AlongFamily
+public import Agree.AlongCopies
 public import Doppio.Safe.Process
 
 /-!
@@ -146,6 +146,65 @@ theorem routine_at (c : OsCall) : ∃ a1 a2, Fetch f.sections (@entry (host rest
     ⟨_, mem, _, b1, by omega, rfl⟩, fun hc => ?_⟩
   exact ⟨_, ⟨_, mem, Λ.os + osOffset c + 7, 1, by omega, rfl, rfl, Λ.os_ret c hc⟩, _, mem, _, b2, by omega, rfl⟩
 
+section
+variable {args : List (List UInt8)} {p0 : Proc} {post Extra : Proc → Prop} {d : MachineData} {input : Option Input}
+
+/-- **A call of a routine is three steps of the bytes**: the number of the call goes to `eax`, then come `syscall` and
+`ret`. `Extra` is what is shown of each state on the way besides `Safety`: `plain` shows it before the first
+instruction, `call` before the `syscall`, and `leave` before the `ret`, which goes to the address of `q`. -/
+theorem routine_steps {c : OsCall}
+    (h : osCallS f.image (Own p0) (ArgByte args p0) (Readable f args p0) c ⟨⟨d, @entry (host rest) c⟩, input⟩ post)
+    (plain : ∀ {p : Proc} {i : Decoded} {next : Int64}, StartsAt f p.m.pc → Fetch f.sections p.m.pc i next →
+      i ≠ .syscall → (∀ z w, i ≠ .instr (.regular z w .ret)) → Extra p)
+    (call : ∀ {a next : Int64} {v : UInt64}, StartsAt f a → Fetch f.sections a .syscall next →
+      v.toNat = Machine.sysNumber c → Extra ⟨⟨{ d with regs := { d.regs with rax := v } }, a⟩, input⟩)
+    (leave : ∀ {p q : Proc} {next : Int64}, StartsAt f p.m.pc → Fetch f.sections p.m.pc retq next →
+      RetAddr p.m.data q.m.pc → post q → Extra p) :
+    Eventually (fun p post => stepSafe f args p0 p post ∧ Extra p) post ⟨⟨d, @entry (host rest) c⟩, input⟩ := by
+  obtain ⟨ht, hr, h⟩ := h
+  have hne : c ≠ .exit := fun e => by subst e; exact h
+  obtain ⟨a1, a2, hf1, hf2, s1, s2, more⟩ := P.routine_at c
+  obtain ⟨a3, hf3, s3⟩ := more hne
+  have toBytes := fun {p : Proc} {post : Proc → Prop} =>
+    stepSafe_of_procStepS (apart_sections Λ) (fit_sections Λ) (args := args) (p0 := p0) (p := p) (post := post)
+  refine .step _ (fun q => q = ⟨⟨{ d with regs := { d.regs with
+      rax := UInt64.ofBitVec (((Int64.ofNat (Machine.sysNumber c)).toBitVec.truncate 32).zeroExtend 64) } },
+        a1⟩, input⟩)
+    ⟨toBytes ⟨_, a1, hf1, Machine.run_movEaxS _ _ _ _ rfl⟩,
+      plain s1 hf1 (fun e => nomatch e) fun _ _ e => nomatch e⟩ ?_
+  rintro _ rfl
+  refine .step _ (Eventually _ post) ⟨toBytes ⟨.syscall, a2, hf2, fun c' hc' => ?_, c, Machine.rax_number c, ?_⟩,
+    call s2 hf2 (Machine.rax_number c)⟩ fun _ hq => hq
+  · obtain rfl : c = c' := Machine.sysNumber_inj ((Machine.rax_number c).symm.trans hc')
+    exact touch_rax _ ht
+  refine Machine.kernel_mono (fun res mem f' hk rcx r11 fl z => ?_) (Machine.kernel_rax _ h)
+  obtain ⟨ra, ⟨v, hv, hra⟩, hpost⟩ := hk
+  refine .step _ (fun q => q = ⟨⟨back d res mem rcx r11 fl z, ra⟩, f'⟩)
+    ⟨toBytes ⟨retq, a3, hf3, ?_⟩, leave s3 hf3 ⟨v, hv, hra⟩ (hpost rcx r11 fl z)⟩ ?_
+  · show V2.AllP _ _ (fun _ => True) _ (run retq _ a3)
+    exact Machine.run_retqS ⟨Machine.afterCall _ res mem rcx r11 fl z, a2⟩ a3 _ ra ⟨v, hv, hra⟩ hr rfl
+  · rintro _ rfl
+    exact .done _ (hpost rcx r11 fl z)
+
+/-- **The call of `exit` is one step of the bytes**, which ends at the `syscall`. -/
+theorem exit_step (plain : ∀ {p : Proc} {i : Decoded} {next : Int64}, StartsAt f p.m.pc →
+      Fetch f.sections p.m.pc i next → i ≠ .syscall → (∀ z w, i ≠ .instr (.regular z w .ret)) → Extra p) :
+    Eventually (fun p post => stepSafe f args p0 p post ∧ Extra p)
+      (fun q => StartsAt f q.m.pc ∧ ∃ status, Exits f q status) ⟨⟨d, @entry (host rest) .exit⟩, input⟩ := by
+  obtain ⟨a1, a2, hf1, hf2, s1, s2, -⟩ := P.routine_at .exit
+  refine .step _ (fun q => q = ⟨⟨{ d with regs := { d.regs with
+      rax := UInt64.ofBitVec (((Int64.ofNat (Machine.sysNumber .exit)).toBitVec.truncate 32).zeroExtend 64) } },
+        a1⟩, input⟩)
+    ⟨stepSafe_of_procStepS (apart_sections Λ) (fit_sections Λ) ⟨_, a1, hf1, Machine.run_movEaxS _ _ _ _ rfl⟩,
+      plain s1 hf1 (fun e => nomatch e) fun _ _ e => nomatch e⟩ ?_
+  rintro _ rfl
+  exact .done _ ⟨s2, _, exits_of_machine (apart_sections Λ) (fit_sections Λ)
+    ⟨⟨a2, hf2⟩, Machine.rax_number .exit, rfl⟩⟩
+
+end
+
+/-! ## `Along` at each step -/
+
 omit W P in
 /-- At an instruction that is no `ret` there is nothing to say of the stack. -/
 theorem along_other (Λ : Layer f code ro) {p : Proc} {d : Decoded} {next : Int64} (start : StartsAt f p.m.pc)
@@ -172,38 +231,18 @@ theorem call_ends {v : Int64} (h : AfterCall (host rest) v) : CallEnds f v := by
 section
 variable {args : List (List UInt8)} {p0 : Proc} {post : Proc → Prop}
 
-/-- **A call of a routine is three steps of the bytes**, and the routine returns to an address after a call. -/
+/-- A routine returns to an address after a call. -/
 theorem routine_run {c : OsCall} {d : MachineData} {input : Option Input}
     (h : osCallS f.image (Own p0) (ArgByte args p0) (Readable f args p0) c ⟨⟨d, @entry (host rest) c⟩, input⟩
       fun q => AfterCall (host rest) q.m.pc ∧ post q) :
     Eventually (stepAlong f args p0) post ⟨⟨d, @entry (host rest) c⟩, input⟩ := by
-  obtain ⟨ht, hr, h⟩ := h
-  have hne : c ≠ .exit := fun e => by subst e; exact h
-  obtain ⟨a1, a2, hf1, hf2, s1, s2, more⟩ := P.routine_at c
-  obtain ⟨a3, hf3, s3⟩ := more hne
-  have toBytes := fun {p : Proc} {post : Proc → Prop} =>
-    stepSafe_of_procStepS (apart_sections Λ) (fit_sections Λ) (args := args) (p0 := p0) (p := p) (post := post)
-  refine .step _ (fun q => q = ⟨⟨{ d with regs := { d.regs with
-      rax := UInt64.ofBitVec (((Int64.ofNat (Machine.sysNumber c)).toBitVec.truncate 32).zeroExtend 64) } },
-        a1⟩, input⟩)
-    ⟨toBytes ⟨_, a1, hf1, Machine.run_movEaxS _ _ _ _ rfl⟩, along_other Λ s1 hf1 fun _ _ e => nomatch e⟩ ?_
-  rintro _ rfl
-  refine .step _ (Eventually (stepAlong f args p0) post)
-    ⟨toBytes ⟨.syscall, a2, hf2, fun c' hc' => ?_, c, Machine.rax_number c, ?_⟩,
-      along_other Λ s2 hf2 fun _ _ e => nomatch e⟩ fun _ hq => hq
-  · obtain rfl : c = c' := Machine.sysNumber_inj ((Machine.rax_number c).symm.trans hc')
-    exact touch_rax _ ht
-  refine Machine.kernel_mono (fun res mem f' hk rcx r11 fl z => ?_) (Machine.kernel_rax _ h)
-  obtain ⟨ra, hra, hpost⟩ := hk
-  refine .step _ (fun q => q = ⟨⟨back d res mem rcx r11 fl z, ra⟩, f'⟩) ⟨toBytes ⟨retq, a3, hf3, ?_⟩, s3, ?_⟩ ?_
-  · show V2.AllP _ _ (fun _ => True) _ (run retq _ a3)
-    exact Machine.run_retqS ⟨Machine.afterCall _ res mem rcx r11 fl z, a2⟩ a3 _ ra hra hr rfl
-  · intro z' w' next _ v hv
-    have after := (hpost rcx r11 fl z).1
-    rw [retAddr_unique (t := { d with dmem := mem }) hra ⟨v, hv, rfl⟩] at after
-    exact P.call_ends after
-  · rintro _ rfl
-    exact .done _ (hpost rcx r11 fl z).2
+  refine eventually_trans _ _ _ _ (P.routine_steps h (fun start at_ _ no => along_other Λ start at_ no)
+    (fun start at_ _ => along_other Λ start at_ fun _ _ e => nomatch e) fun start _ ra after => ⟨start, ?_⟩)
+    fun q h => .done q h.2
+  intro z w next _ v hv
+  have after := after.1
+  rw [retAddr_unique ra ⟨v, hv, rfl⟩] at after
+  exact P.call_ends after
 
 /-- **A step along the run of the program is one of the bytes, or a few.** -/
 theorem step_bytes {p : Proc}
@@ -262,27 +301,11 @@ theorem along {F : Kraken.Label → Bool} (R : Regular Λ F) {good : ByteArray �
     {args : List (List UInt8)} {p : Proc} (hp : Entry f args p) :
     Eventually (stepAlong f args p) (fun q => StartsAt f q.m.pc ∧ ∃ status, Exits f q status) p := by
   have run := P.runs R h64 h hp
-  have bytes : ∀ {q}, Eventually (StepAlong (host rest) f.image (Own p) (ArgByte args p) (Readable f args p)
-      (Writable p)) (@Ended (host rest) ⟨fun name => fileArg (args.drop 1) = some name, good⟩) q →
-      Eventually (stepAlong f args p)
-        (@Ended (host rest) ⟨fun name => fileArg (args.drop 1) = some name, good⟩) q := by
-    intro q run
-    induction run with
-    | done q h => exact .done q h
-    | step q mid now _ ih => exact eventually_trans _ _ _ _ (P.step_bytes now) ih
-  refine eventually_trans _ _ _ _ (bytes run) fun q hq => ?_
+  refine eventually_trans _ _ _ _ (run_of_steps P.step_bytes run) fun q hq => ?_
   obtain ⟨⟨d, pc⟩, input⟩ := q
   have at_ : pc = @entry (host rest) .exit := hq.1
   subst at_
-  obtain ⟨a1, a2, hf1, hf2, s1, s2, -⟩ := P.routine_at .exit
-  refine .step _ (fun q => q = ⟨⟨{ d with regs := { d.regs with
-      rax := UInt64.ofBitVec (((Int64.ofNat (Machine.sysNumber .exit)).toBitVec.truncate 32).zeroExtend 64) } },
-        a1⟩, input⟩)
-    ⟨stepSafe_of_procStepS (apart_sections Λ) (fit_sections Λ) ⟨_, a1, hf1, Machine.run_movEaxS _ _ _ _ rfl⟩,
-      along_other Λ s1 hf1 fun _ _ e => nomatch e⟩ ?_
-  rintro _ rfl
-  exact .done _ ⟨s2, _, exits_of_machine (apart_sections Λ) (fit_sections Λ)
-    ⟨⟨a2, hf2⟩, Machine.rax_number .exit, rfl⟩⟩
+  exact P.exit_step fun start at_ _ no => along_other Λ start at_ no
 
 end Laid
 end Agree.Along

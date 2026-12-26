@@ -1,12 +1,11 @@
 module
 
 public import Agree.AlongBytes
-public import Agree.AlongCalls
 public import Agree.Branch
 public import Agree.Scan
+public import Agree.Swept
 public import Agree.ProcessDoppio
 public import Bsrl.Main
-public import Bsrl.Complete
 public import Doppio.Bytes.Binary.Symbols
 public import ConLecheX86.Check.TwoStepStatement
 import all Doppio.Start.Text
@@ -52,8 +51,6 @@ theorem start_forms : Forms Start.code := List.all_eq_true.mp (by decide +kernel
 
 /-! ## The layer of the binary -/
 
-theorem binary_code : binary.code = [startTextSegment, textSegment] := by decide +kernel
-
 section
 variable {code ro : Program}
 
@@ -74,11 +71,6 @@ theorem layer_os (Λ : Layer binary code ro) : Λ.os = 841 := by
   rw [layer_start Λ] at h
   have h : 890 = Λ.os + 49 := h
   omega
-
-theorem sections : binary.sections = [startText, text] := by
-  unfold File.sections
-  rw [binary_code]
-  rfl
 
 /-- The addresses of the tables that the text names. -/
 theorem table_addresses : (tableNames.all fun l => match labels.label? l with
@@ -104,15 +96,9 @@ theorem regular (Λ : Layer binary code ro) (names : Λ.labels = labels) (forms 
     · exact .inr (.inr ⟨Nat.le_of_ble_eq_true h.1, Nat.le_of_ble_eq_true h.2⟩)
   calls s hs o n z w t b lt dec := by
     rw [layer_start Λ, layer_text Λ] at hs
-    have ok : ∃ d n, decode (s.bytes o 15) = some (d, n) ∧ callOk d n (s.addr + (o + n)) = true := by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
-      rcases hs with rfl | rfl
-      · exact start_steps.all b lt
-      · exact text_steps.all b lt
-    obtain ⟨d, n', dec', ok⟩ := ok
-    rw [dec] at dec'
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj dec')
-    exact Nat.le_of_ble_eq_true (Bool.and_eq_true_iff.mp ok).1
+    obtain ⟨d, n', ok, -⟩ := swept (sections ▸ hs) b lt
+    cases dec.symm.trans ok.reads
+    exact Nat.le_of_ble_eq_true (Bool.and_eq_true_iff.mp ok.leads).1
   startEnd d e := by
     rw [layer_start Λ, layer_os Λ] at e
     have h : ((decode ((startTextSegment.section binary).bytes (841 - 1) 15)).map (·.2) == some 1) = false := by
@@ -130,41 +116,10 @@ end
 
 /-! ## The three conditions -/
 
-theorem Steps.le {s : Section} {a b : Nat} (h : Steps s a b) : a ≤ b := by
-  induction h with
-  | here => exact Nat.le_refl _
-  | next _ _ _ ih => omega
-
-/-- An instruction of the section ends inside it. -/
-theorem Steps.within {s : Section} (h : Steps s 0 s.size) {o n : Nat} {d : Decoded} (b : Boundary s o)
-    (lt : o < s.size) (dec : decode (s.bytes o 15) = some (d, n)) : o + n ≤ s.size := by
-  have way : ∀ {o}, Boundary s o → Steps s o s.size ∨ s.size ≤ o := by
-    intro o b
-    induction b with
-    | front => exact .inl h
-    | next _ lt e ih =>
-      rcases ih with ih | ih
-      · cases ih with
-        | here => exact absurd lt (Nat.lt_irrefl _)
-        | next e' _ rest =>
-          rw [e] at e'
-          obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj e')
-          exact .inl rest
-      · omega
-  rcases way b with way | way
-  · cases way with
-    | here => exact absurd lt (Nat.lt_irrefl _)
-    | next e _ rest =>
-      rw [dec] at e
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj e)
-      exact rest.le
-  · omega
-
 /-- **What an instruction of the binary needs of the state besides `Safety`.** -/
 structure Good (p : Proc) : Prop where
   /-- An instruction of the binary begins at the program counter. -/
-  starts : (∃ o, Boundary startText o ∧ o < startText.size ∧ p.m.pc = startText.at o) ∨
-    ∃ o, Boundary text o ∧ o < text.size ∧ p.m.pc = text.at o
+  starts : Starts p.m.pc
   /-- A `ret` finds an address directly after a call. -/
   returns : ∀ {z w : Width} {next : Int64}, binary.fetch p.m.pc = some (.instr (.regular z w .ret), next) →
     ∀ v : Int, Mem.loadInt p.m.data.dmem p.m.data.regs.rsp.toBitVec 8 = some v →
@@ -183,46 +138,19 @@ def stepGood (args : List (List UInt8)) (p0 p : Proc) (post : Proc → Prop) : P
 /-- An address after a call is below 2^47. -/
 theorem CallEnds.small {a : Int64} (h : CallEnds binary a) : a.toBitVec.toNat < 2 ^ 47 := by
   obtain ⟨s, hs, o, n, z, w, t, -, le, -, rfl⟩ := h
-  have small : s.addr + s.size < 2 ^ 47 := by
-    rw [sections] at hs
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
-    rcases hs with rfl | rfl <;> decide
-  rw [at_toNat (by omega)]
+  have := section_low hs
+  rw [section_at hs le]
   omega
 
 /-- Control may arrive at an address after a call. -/
 theorem CallEnds.arrive {a : Int64} (h : CallEnds binary a) : Bsrl.Arrive a := by
-  have small := h.small
   obtain ⟨s, hs, o, n, z, w, t, b, le, dec, rfl⟩ := h
-  have pos := (decode_pos dec).1
-  have ok : ∃ d n, decode (s.bytes o 15) = some (d, n) ∧ callOk d n (s.addr + (o + n)) = true := by
-    rw [sections] at hs
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
-    rcases hs with rfl | rfl
-    · exact start_steps.all b (by omega)
-    · exact text_steps.all b (by omega)
-  obtain ⟨d, n', dec', ok⟩ := ok
-  rw [dec] at dec'
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj dec')
-  have at_ : (s.at (o + n)).toBitVec.toNat = s.addr + (o + n) := by
-    refine at_toNat ?_
-    rw [sections] at hs
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
-    have : s.addr + s.size < 2 ^ 47 := by rcases hs with rfl | rfl <;> decide
-    omega
+  have := (decode_pos dec).1
+  obtain ⟨d, n', ok, -⟩ := swept hs b (by omega)
+  cases dec.symm.trans ok.reads
   show Bsrl.arriveN _ = true
-  rw [at_]
-  exact (Bool.and_eq_true_iff.mp ok).2
-
-theorem step_of_stepSafe {args : List (List UInt8)} {p0 p : Proc} {post : Proc → Prop}
-    (h : stepSafe binary args p0 p post) : Doppio.step binary p post := by
-  unfold stepSafe at h
-  unfold Doppio.step
-  split at h
-  · exact h.elim
-  · rename_i e; rw [e]; exact h.2
-  · rename_i e; rw [e]; exact h
-  · rename_i e; rw [e]; exact all_of_allP _ h
+  rw [section_at hs le]
+  exact Bsrl.arrive_after (Bool.and_eq_true_iff.mp ok.leads).2
 
 /-- At a `ret` that has a step there is an address on the stack, and the step goes there. -/
 theorem step_ret {p : Proc} {z w : Width} {next : Int64}
@@ -241,46 +169,16 @@ theorem step_ret {p : Proc} {z w : Width} {next : Int64}
     rw [Kraken.Effects.All_require_read_access, v]
     exact c
 
-theorem value_unique {w : Width} {d : DataMem} {a : BitVec 64} {u v : BitVec w.bits}
-    (h : Value d a w u) (h' : Value d a w v) : u = v := by
-  refine BitVec.eq_of_getLsbD_eq fun i lt => ?_
-  have small : i / 8 < w.bytes := by cases w <;> simp only [Width.bits, Width.bytes] at lt ⊢ <;> omega
-  obtain ⟨b, e, l⟩ := h (i / 8) small
-  obtain ⟨b', e', l'⟩ := h' (i / 8) small
-  rw [e] at e'
-  cases e'
-  have same := congrArg (·.getLsbD (i % 8)) (l.symm.trans l')
-  simp only [getLsbD_lane _ _ _ (Nat.mod_lt i (by decide))] at same
-  rwa [show 8 * (i / 8) + i % 8 = i by omega] at same
-
 /-- Every `bsr` of the binary with 32 bits is one of the four that `Bsrl` treats. -/
 theorem bsr_site {pc : Int64} {z : Width} {g : Reg .W32} {o : RegOrMem .W32} {next : Int64}
-    (start : StartsAt binary pc) (e : binary.fetch pc = some (.instr (.regular z .W32 (.bsr g o)), next)) :
-    pc ∈ Bsrl.sites := by
-  obtain ⟨s, hs, x, b, lt, rfl⟩ := start
-  have hs' := hs
-  rw [sections] at hs
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
-  have small : s.addr + s.size < 2 ^ 47 := by rcases hs with rfl | rfl <;> decide
-  have ok : ∃ d n, decode (s.bytes x 15) = some (d, n) ∧ callOk d n (s.addr + (x + n)) = true := by
-    rcases hs with rfl | rfl
-    · exact start_steps.all b lt
-    · exact text_steps.all b lt
-  obtain ⟨d, n, dec, ok⟩ := ok
-  have whole : x + n ≤ s.size := by
-    rcases hs with rfl | rfl
-    · exact start_steps.within b lt dec
-    · exact text_steps.within b lt dec
-  have apart : binary.code.Pairwise fun g h => g.addr + g.filesz ≤ h.addr := by rw [binary_code]; decide
-  have fit : ∀ g ∈ binary.code, g.addr + g.filesz < 2 ^ 64 := by rw [binary_code]; decide
-  have e' := fetch_of_machine apart fit ⟨s, hs', x, n, whole, rfl, rfl, dec⟩
-  rw [e] at e'
-  obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj e')
-  simp only [callOk, Bsrl.force_eq, Bool.or_eq_true] at ok
-  have sub : Nat.sub (s.addr + (x + n)) n = s.addr + x := by show s.addr + (x + n) - n = _; omega
-  rw [sub] at ok
-  unfold Section.at
-  rcases ok with h | h | h | h <;> rw [Nat.eq_of_beq_eq_true h] <;> decide
+    (start : Starts pc) (e : binary.fetch pc = some (.instr (.regular z .W32 (.bsr g o)), next)) :
+    ∃ w ∈ Bsrl.windows, pc = Bsrl.addr w.bsr := by
+  obtain ⟨s, hs, x, n, rfl, rfl, le, ok⟩ := start.swept e
+  obtain ⟨w, hw, same⟩ := List.any_eq_true.mp ok.leads
+  have same : s.addr + (x + n) - n = w.bsr := Nat.eq_of_beq_eq_true same
+  refine ⟨w, hw, Bsrl.eq_addr ?_⟩
+  rw [section_at hs (by omega)]
+  omega
 
 /-- **The three conditions hold along every run in which they hold of the addresses**, from the entry on. -/
 theorem good_of_along {args : List (List UInt8)} {p0 : Proc} {Q : Proc → Prop} {p : Proc} (inv : Bsrl.Inv p)
@@ -290,29 +188,29 @@ theorem good_of_along {args : List (List UInt8)} {p0 : Proc} {Q : Proc → Prop}
   | step p mid now _ ih =>
     obtain ⟨now, starts, returns⟩ := now
     have plain := step_of_stepSafe now
-    have some := Bsrl.step_mono (fun _ _ => trivial) plain
+    have some := step_mono (fun _ _ => trivial) plain
+    have starts : Starts p.m.pc := starts_iff.2 starts
     have next : Doppio.step binary p Bsrl.Inv := by
-      refine Bsrl.next_complete some fun q hq => Bsrl.inv_step inv (fun ⟨z, w, a, e⟩ => ?_) hq
-      obtain ⟨v, hv, go⟩ := step_ret e some
-      exact hq.2 _ (go (C := Bsrl.Arrive) (returns e v hv).arrive)
-    refine .step p (fun q => mid q ∧ Bsrl.Inv q) ⟨stepSafe_and now next, ?_, returns, ?_, ?_⟩ fun q hq => ih q hq.1 hq.2
-    · obtain ⟨s, hs, o, h⟩ := starts
-      rw [sections] at hs
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
-      rcases hs with rfl | rfl
-      · exact .inl ⟨o, h⟩
-      · exact .inr ⟨o, h⟩
+      obtain ⟨d, a, e⟩ := step_fetches some
+      obtain ⟨s, hs, o, n, here, rfl, le, ok⟩ := starts.swept e
+      have after := section_at hs le
+      refine Bsrl.inv_step (n := n) inv e ?_ (after ▸ ok.leads) some fun ⟨z, w, a, e⟩ => ?_
+      · rw [after, here, section_at hs (by omega)]
+        omega
+      · obtain ⟨v, hv, go⟩ := step_ret e some
+        exact go (C := Bsrl.Arrive) (returns e v hv).arrive
+    refine .step p (fun q => mid q ∧ Bsrl.Inv q) ⟨stepSafe_and now next, starts, returns, ?_, ?_⟩ fun q hq => ih q hq.1 hq.2
     · intro z w a e u hu
       obtain ⟨v, hv, -⟩ := step_ret e some
-      rw [value_unique hu (value_of_load (w := .W64) hv)]
+      rw [hu.unique (value_of_load (w := .W64) hv)]
       exact (returns e v hv).small
     · intro z w g o a e
       cases w <;> first | trivial | skip
-      have site := bsr_site starts e
-      obtain ⟨a', e'⟩ := Bsrl.sites_bsr _ site
-      rw [e] at e'
-      cases e'
-      exact Bsrl.inv_site inv site
+      obtain ⟨w, hw, here⟩ := bsr_site starts e
+      obtain ⟨a', e'⟩ := Bsrl.guard_bsr hw
+      rw [here, e'] at e
+      cases e
+      exact Bsrl.inv_site inv hw here
 
 section
 variable {code ro : Program}

@@ -27,9 +27,6 @@ open Doppio.Bytes (Decoded)
 section
 local instance : Kraken.Labels := noLabels
 
-def sizeUp : Width → Option Size16Up
-  | .W8 => none | .W16 => some .b16 | .W32 => some .b32 | .W64 => some .b64
-
 def pushSource : Operand .W64 → RegMemImm .b64
   | .regOrMem (.reg g) => .reg (reg g)
   | .regOrMem (.mem e) => .mem (address nowhere e)

@@ -1,5 +1,6 @@
 module
 
+public import Agree.Accept
 public import Agree.DecodeTranslate
 public import Agree.Products
 public import Agree.Branch
@@ -14,7 +15,7 @@ operation. Two things are asked:
 
 * `accepts`: what can be seen from the bytes and the address of the instruction. The operands are of a
   form that the instruction files treat, and a jump goes to a low address. The kernel checks it for
-  every instruction of the binary (`Agree/AcceptBinary`).
+  every instruction of the binary (`Agree/Accept.lean`, `Agree/Sweep.lean`).
 * `Fits`: what depends on the state. Only `bsr` with 32 bits and `ret` ask for something.
 -/
 
@@ -44,89 +45,6 @@ theorem Fits.again {w : Width} {p : Std.Rco Int64} {k : MachineData} {op : Opera
   case bsr g o => cases w <;> cases o <;> exact h
   case ret => exact h
   all_goals trivial
-
-/-! ## What the bytes and the address must satisfy -/
-
-/-- The constant is a number. -/
-def isNumber : ConstExpr → Bool
-  | .int64 _ => true
-  | _ => false
-
-/-- The displacement is a number, and an address relative to RIP has no index. -/
-def plainAddress (e : AddrExpr) : Bool :=
-  match e.base, e.idx with
-  | some .rip, some _ => false
-  | _, _ => isNumber e.disp
-
-def plainRegMem {w : Width} : RegOrMem w → Bool
-  | .reg _ => true
-  | .mem e => plainAddress e
-
-def plainOperand {w : Width} : Operand w → Bool
-  | .regOrMem o => plainRegMem o
-  | .imm v => isNumber v
-
-def plainCount : ShiftCountExpr → Bool
-  | .cl => true
-  | .imm8 v => isNumber v
-
-/-- User code may jump over `distance` bytes from `next`. -/
-def reaches (next distance : Int64) : Bool :=
-  Nat.ble ((next + distance).toBitVec.toNat + 1) (2 ^ 47)
-
-/-- An operation that ends at the address `next` is of a form that the instruction files treat. -/
-def acceptsOperation (next : Int64) : {w : Width} → Operation w → Bool
-  | _, .mov d o | _, .add d o | _, .sub d o | _, .and d o | _, .or d o | _, .xor d o | _, .adc d o
-  | _, .sbb d o | _, .cmp d o | _, .test d o => plainRegMem d && plainOperand o
-  | _, .movzx _ o | _, .movsx _ o | _, .cmovcc _ _ o => plainRegMem o
-  | .W32, .bsr _ (.mem _) => false
-  | _, .bsr _ o => plainRegMem o
-  | _, .push o => plainOperand o
-  | _, .pop (.reg (.low _ .W64)) => true
-  | _, .setcc _ d | _, .inc d | _, .dec d | _, .neg d | _, .not d => plainRegMem d
-  | _, .lea _ e | _, .prefetch .t0 e => plainAddress e
-  | .W32, .mul o | .W64, .mul o | .W32, .div o | .W64, .div o => plainRegMem o
-  | .W32, .imul _ l o | .W64, .imul _ l o => plainRegMem l && plainOperand o
-  | .W32, .shl (.reg _) c | .W32, .shr (.reg _) c | .W32, .sar (.reg _) c
-  | .W64, .shl (.reg _) c | .W64, .shr (.reg _) c | .W64, .sar (.reg _) c => plainCount c
-  | _, .bswap _ | _, .xchg (.reg _) _ | _, .ret => true
-  | _, .jmp (.rel (.int64 d)) | _, .call (.rel (.int64 d)) => reaches next d
-  | _, _ => false
-
-/-- What the kernel checks for an instruction of the binary that ends at the address `next`. -/
-def accepts (next : Int64) : Decoded → Bool
-  | .syscall => true
-  | .jcc _ d => reaches next d
-  | .instr (.regular .W64 _ op) => acceptsOperation next op
-  | .instr _ => false
-
-/-! ## `ret` -/
-
-/-- A value in memory is unique. -/
-theorem Value.unique {w : Width} {d : DataMem} {a : BitVec 64} {u v : BitVec w.bits}
-    (h : Value d a w u) (h' : Value d a w v) : u = v := by
-  refine BitVec.eq_of_getLsbD_eq fun i lt => ?_
-  have small : i / 8 < w.bytes := by cases w <;> simp only [Width.bits, Width.bytes] at lt ⊢ <;> omega
-  obtain ⟨b, e, l⟩ := h (i / 8) small
-  obtain ⟨b', e', l'⟩ := h' (i / 8) small
-  rw [e] at e'
-  cases e'
-  have same := congrArg (·.getLsbD (i % 8)) (l.symm.trans l')
-  simp only [getLsbD_lane _ _ _ (Nat.mod_lt i (by decide))] at same
-  rwa [show 8 * (i / 8) + i % 8 = i by omega] at same
-
-/-- **The condition on `ret` follows from where a run goes**: if every outcome that Kraken's model leaves
-open is at a low address, the return address is low. -/
-theorem returnsLow_of_outcomes [Labels] {w : Width} {W : BitVec 64 → Prop} {p : Std.Rco Int64}
-    {k : MachineData} {post : Kraken.MachineState MachineData → Prop}
-    (a : Allows W post (outcomes (w := w) .ret p k)) (low : ∀ m, post m → Low m.pc.toBitVec) :
-    ReturnsLow k := by
-  replace a : Allows W post (k.load (k.regs.get64 .rsp) .W64 fun v k =>
-    .done ⟨{ k with regs := k.regs.set64 .rsp (k.regs.get64 .rsp + 8#64) }, .ofBitVec v⟩) := a
-  have ⟨v, here, a⟩ := Allows.load a
-  intro v' here'
-  rw [here'.unique here]
-  exact low _ a
 
 theorem low_of_reaches {next distance : Int64} (h : reaches next distance = true) :
     Low (next + distance).toBitVec := Nat.le_of_ble_eq_true h
@@ -287,11 +205,8 @@ theorem bsr_eq {g : Kraken.X64.Reg w} {o : RegOrMem w} (h : plainRegMem o = true
   | low g w => cases w <;> first | rfl | simp only [bsrInstr, regMem_eq (p := p) h]
   | _ => rfl
 
-theorem covers_translated_imul {d : Option (RegOrMem w)} {l : RegOrMem w} {o : Operand w}
-    (t : Decode.imul d l o = some i) (wide : w = .W32 ∨ w = .W64)
-    (a : (plainRegMem l && plainOperand o) = true) : Covers p (.imul d l o) i := by
-  rw [Bool.and_eq_true] at a
-  refine covers_imul (.trans ?_ t) (fine a.1) (fineSource a.2)
+theorem imul_eq {d : Option (RegOrMem w)} {l : RegOrMem w} {o : Operand w} (wide : w = .W32 ∨ w = .W64)
+    (a : plainRegMem l = true) (a' : plainOperand o = true) : imulInstr p d l o = Decode.imul d l o := by
   rcases wide with rfl | rfl <;> cases o with
   | regOrMem o =>
     cases d with
@@ -299,14 +214,14 @@ theorem covers_translated_imul {d : Option (RegOrMem w)} {l : RegOrMem w} {o : O
       | reg g => cases g; rfl
       | mem => rfl
     | none => cases l with
-      | reg g => cases g; simp only [imulInstr, Decode.imul, regMem_eq (p := p) (o := o) a.2]
+      | reg g => cases g; simp only [imulInstr, Decode.imul, regMem_eq (p := p) (o := o) a']
       | mem => rfl
   | imm v =>
     cases d with
     | some d => cases d with
       | reg g =>
         cases g
-        simp only [imulInstr, Decode.imul, regMem_eq (p := p) a.1, constant_eq (p := p) (c := v) a.2]
+        simp only [imulInstr, Decode.imul, regMem_eq (p := p) a, constant_eq (p := p) (c := v) a']
       | mem => rfl
     | none => cases l with
       | reg g => cases g; rfl
@@ -385,19 +300,16 @@ theorem covers_operation {op : Operation w} (t : Decode.operation op = some i)
   case imul d l o =>
     cases w <;> first
       | cases a
-      | exact (covers_translated_imul t (by simp) a).when _
-  case shl d c =>
+      | exact (covers_imul ((imul_eq (by simp) (two a).1 (two a).2).trans t) (fine (two a).1) (fineSource (two a).2)).when _
+  case shl d c | shr d c | sar d c =>
     cases d with
     | mem => cases w <;> cases a
-    | reg g => cases w <;> first | cases a | exact (covers_translated_shift (op := .shl) t a).when _
-  case shr d c =>
-    cases d with
-    | mem => cases w <;> cases a
-    | reg g => cases w <;> first | cases a | exact (covers_translated_shift (op := .shr) t a).when _
-  case sar d c =>
-    cases d with
-    | mem => cases w <;> cases a
-    | reg g => cases w <;> first | cases a | exact (covers_translated_shift (op := .sar) t a).when _
+    | reg g =>
+      cases w <;> first
+        | cases a
+        | exact (covers_translated_shift (op := .shl) t a).when _
+        | exact (covers_translated_shift (op := .shr) t a).when _
+        | exact (covers_translated_shift (op := .sar) t a).when _
   case xchg d g =>
     cases d with
     | mem => cases a

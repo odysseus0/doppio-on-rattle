@@ -154,10 +154,6 @@ theorem covers_ret : CoversWhen ReturnsLow p (w := w) .ret (.branch (.ret .b64 0
 
 /-! ## No effect -/
 
-theorem covers_nop : Covers p (w := w) .nop (.move .nop) := by
-  intro s late W post k r x h _ a
-  exact .bind (.done rfl (.done rfl (h.ends a)))
-
 def hint : Kraken.X64.PrefetchLevel → PrefetchHint
   | .t0 => .t0 | .t1 => .t1 | .t2 => .t2 | .nta => .nta
 

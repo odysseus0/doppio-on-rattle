@@ -2,7 +2,12 @@ module
 
 public import X86.Syntax.Instr
 
-/-! Instructions of Rattle can be printed and compared: a copy of the instances in `X86/Proofs/Instances.lean`. -/
+/-!
+# Rattle's instructions can be printed and compared
+
+Only `harness/Check.lean` needs this: it lists the strings of bytes on which the two decoders differ. No proof uses it. It is
+a copy of the instances in Rattle's `X86/Proofs/Instances.lean`.
+-/
 
 
 @[expose] public section

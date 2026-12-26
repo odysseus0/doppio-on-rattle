@@ -88,10 +88,8 @@ theorem no_handlers (k : Signo) : (x.state boot launch).disposition k ≠ .handl
 
 /-- What the loader fixes. `whole` and `image` relate it to the start state of Doppio's model. -/
 def baseOf {f : Doppio.File} {p0 : Proc} (l : x.Valid boot file launch)
-    (well : WellFormed (x.machine boot launch))
     (whole : ∀ (la : BitVec 64), (x.pages.space.lookup .read la.toNat).isSome → la ∈ p0.m.data.dmem)
-    (image : ∀ la, f.image la → la < 2 ^ 47 ∧ (x.pages.space.lookup .read la).isSome)
-    (output : 1 ∈ launch.descriptors ∧ 2 ∈ launch.descriptors) : Base f p0 where
+    (image : ∀ la, f.image la → la < 2 ^ 47 ∧ (x.pages.space.lookup .read la).isSome) : Base f p0 where
   thread := 0
   pages := x.pages
   frames := x.frames + x.stackLow
@@ -99,21 +97,20 @@ def baseOf {f : Doppio.File} {p0 : Proc} (l : x.Valid boot file launch)
   vdso := x.vdso
   descriptors := launch.descriptors
   below p m mapped := Nat.lt_of_lt_of_le (l.unused.1 p m mapped) (Nat.le_add_right ..)
-  apart := space_apart well rfl
   whole := whole
   image := image
   stackMapped _ := stack_mapped l
   vdsoMapped _ := vdso_mapped l
-  output := output
 
 /-- **The invariant holds of the process that `execve` leaves.** The launch must have descriptors 1
 and 2 open and a filter that lets the six calls pass, and must not ask for the optional promises
 about descriptors and users, which say nothing if they are off. -/
 theorem linked_start {f : Doppio.File} {p0 : Proc} (l : x.Valid boot file launch)
-    (well : WellFormed (x.machine boot launch)) (whole) (image) (output)
+    (well : WellFormed (x.machine boot launch)) (whole) (image)
+    (output : 1 ∈ launch.descriptors ∧ 2 ∈ launch.descriptors)
     (passes : ∀ c ∈ doppioCalls, launch.seccomp.Passes c)
     (loose : launch.lowestFds = false ∧ launch.fdLimit = none ∧ launch.keepsIds = false) :
-    Linked (baseOf (f := f) (p0 := p0) l well whole image output) none
+    Linked (baseOf (f := f) (p0 := p0) l whole image) none
       ⟨x.state boot launch, x.contents, []⟩ where
   passes := passes
   noHandlers := no_handlers

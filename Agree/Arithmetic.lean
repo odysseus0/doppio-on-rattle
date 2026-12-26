@@ -4,6 +4,9 @@ public import Agree.Instructions
 
 /-!
 # Comparison, carries, and arithmetic on one operand
+
+`cmp`, `test`, `adc`, `sbb`, `inc`, `dec`, `neg` and `not`: for each, Kraken's model allows whatever Rattle's does. The two models write the same result, so what is left to show each time is that the flags are equal
+(`Agree/Flags.lean`). `Held.finish` is the common last step, where an instruction writes its flags.
 -/
 
 @[expose] public section
@@ -79,9 +82,30 @@ theorem covers_test {d : RegOrMem w} {o : Operand w} {i : RegImm (size w)}
 def carryOp : CarryOp → RegOrMem w → Operand w → Operation w
   | .adc => .adc | .sbb => .sbb
 
-theorem word_carry {f : {n : Nat} → Bits n → Bits n → Bits n} {op : CarryOp} {c : Bool}
-    {a b : w.type} : op.apply c (word a) (word b) = word (op.apply (n := w.bits) c a b) := by
+/-- The result in Kraken's model. -/
+def carryResult {n : Nat} : CarryOp → (v b : BitVec n) → Bool → BitVec n
+  | .adc, v, b, c => b + v + BitVec.ofNat n c.toNat
+  | .sbb, v, b, c => v - b - BitVec.ofNat n c.toNat
+
+/-- The flags in Kraken's model. -/
+def carryStatus {n : Nat} : CarryOp → (v b : BitVec n) → Bool → StatusFlags
+  | .adc, v, b, c => statusAdc b v c
+  | .sbb, v, b, c => statusSbb v b c
+
+theorem apply_carry {op : CarryOp} {c : Bool} {v b : w.type} :
+    op.apply c (word v) (word b) = word (carryResult op v b c) := by
+  have e : op.apply (n := w.bits) c v b = carryResult op v b c := by
+    cases op with
+    | adc => rw [carryResult, ← ofBool_eq, BitVec.add_comm b v]; rfl
+    | sbb => rw [carryResult, ← ofBool_eq]; rfl
+  rw [← e]
   cases w <;> rfl
+
+theorem flags_carry {op : CarryOp} {c : Bool} {v b : w.type} {old : Flags} :
+    op.flags (word v) (word b) (op.apply c (word v) (word b)) old = flagsOf (carryStatus op v b c) old.df := by
+  cases op with
+  | adc => refine .trans ?_ (flags_adc (wide w) b v c _); cases w <;> rfl
+  | sbb => refine .trans ?_ (flags_sbb (wide w) v b c _); cases w <;> rfl
 
 theorem covers_carry {op : CarryOp} {d : RegOrMem w} {o : Operand w} {t : RmwOperands (size w)}
     (e : updates p d o = some t) (ok : Fine d) (ok' : FineSource o) :
@@ -89,58 +113,37 @@ theorem covers_carry {op : CarryOp} {d : RegOrMem w} {o : Operand w} {t : RmwOpe
   intro s late W post k r x h _ a
   obtain ⟨u, e, source, dest⟩ := updates_some e
   refine .bind (.done rfl (.bind (.done rfl (.bind ?_))))
-  rw [source, dest]
-  have same : r.flags = flagsOf k.status k.df := h.rel.flags
-  have carry : r.flags.cf = k.status.cf := by rw [same]; rfl
-  have old {k' : MachineData} {r' y} (h' : Held s W p r x k' r' y) (status : k'.status = k.status)
-      (df : k'.df = k.df) : r'.flags = r.flags := by
-    rw [show r'.flags = _ from h'.rel.flags, same, status, df]
-  rw [carry]
-  cases op with
-  | adc =>
-    refine h.right e ok' a fun b y h a => ?_
-    refine .bind (h.modify ok a (g := fun v => CarryOp.adc.apply (n := w.bits) k.status.cf v b)
-      (T := fun v t => t = statusAdc b v k.status.cf)
-      (next := fun data => .done ⟨data, p.upper⟩)
-      (fun v => word_carry (f := (· + ·))) (fun v => ⟨_, rfl⟩) (fun v a t possible => ?_)
-      fun v k' r' z h' status df rest => ?_)
-    rotate_left
-    · refine h'.finish (writes_exact (set := fun f => CarryOp.adc.flags (word v) (word b)
-        (CarryOp.adc.apply k.status.cf (word v) (word b)) f) (t := statusAdc b v k.status.cf) ?_) fun t possible => rest t possible
-      refine .trans ?_ (flags_adc (wide w) b v k.status.cf _)
-      cases w <;> rfl
-    · subst possible
-      have : CarryOp.adc.apply (n := w.bits) k.status.cf v b =
-          b + v + BitVec.ofNat w.bits k.status.cf.toNat := by
-        rw [← ofBool_eq, BitVec.add_comm b v]; rfl
-      rw [this]
-      exact a
-  | sbb =>
-    refine h.right e ok' a fun b y h a => ?_
-    refine .bind (h.modify ok a (g := fun v => CarryOp.sbb.apply (n := w.bits) k.status.cf v b)
-      (T := fun v t => t = statusSbb v b k.status.cf)
-      (next := fun data => .done ⟨data, p.upper⟩)
-      (fun v => word_carry (f := (· + ·))) (fun v => ⟨_, rfl⟩) (fun v a t possible => ?_)
-      fun v k' r' z h' status df rest => ?_)
-    rotate_left
-    · refine h'.finish (writes_exact (set := fun f => CarryOp.sbb.flags (word v) (word b)
-        (CarryOp.sbb.apply k.status.cf (word v) (word b)) f) (t := statusSbb v b k.status.cf) ?_) fun t possible => rest t possible
-      refine .trans ?_ (flags_sbb (wide w) v b k.status.cf _)
-      cases w <;> rfl
-    · subst possible
-      have : CarryOp.sbb.apply (n := w.bits) k.status.cf v b =
-          v - b - BitVec.ofNat w.bits k.status.cf.toNat := by
-        rw [← ofBool_eq]; rfl
-      rw [this]
-      exact a
+  rw [source, dest, show r.flags.cf = k.status.cf by rw [show r.flags = _ from h.rel.flags]; rfl]
+  have a : Allows W post (o.interp k p fun b k => d.interp k p fun v k =>
+    MachineData.set { k with status := carryStatus op v b k.status.cf } d (carryResult op v b k.status.cf) p
+      fun data => .done ⟨data, p.upper⟩) := by cases op <;> exact a
+  refine h.right e ok' a fun b y h a => ?_
+  exact .bind (h.modify ok a (g := fun v => carryResult op v b k.status.cf)
+    (T := fun v t => t = carryStatus op v b k.status.cf) (next := fun data => .done ⟨data, p.upper⟩)
+    (fun v => apply_carry) (fun v => ⟨_, rfl⟩) (fun v a t possible => possible ▸ a)
+    fun v k' r' z h' status df rest => h'.finish
+      (writes_exact (set := op.flags (word v) (word b) (op.apply k.status.cf (word v) (word b))) flags_carry) rest)
 
 /-! ## One operand -/
 
 def unaryOp : UnaryOp → RegOrMem w → Operation w
   | .inc => .inc | .dec => .dec | .neg => .neg
 
+/-- The flags in Kraken's model. `c` is the carry flag before, which `inc` and `dec` keep. -/
+def unaryStatus {n : Nat} : UnaryOp → (v : BitVec n) → (c : Bool) → StatusFlags
+  | .inc, v, c => statusInc v c
+  | .dec, v, c => statusDec v c
+  | .neg, v, _ => statusNeg v
+
 theorem word_unary {op : UnaryOp} {a : w.type} :
     op.apply (word a) = word (op.apply (n := w.bits) a) := by cases w <;> rfl
+
+theorem flags_unary {op : UnaryOp} {v : w.type} {c : Bool} {old : Flags} (carry : old.cf = c) :
+    op.flags (word v) (word (op.apply (n := w.bits) v)) old = flagsOf (unaryStatus op v c) old.df := by
+  cases op with
+  | inc => refine .trans ?_ (flags_statusInc (wide w) v carry); cases w <;> rfl
+  | dec => refine .trans ?_ (flags_statusDec (wide w) v carry); cases w <;> rfl
+  | neg => refine .trans ?_ (flags_neg (wide w) v _); cases w <;> rfl
 
 theorem covers_unary {op : UnaryOp} {d : RegOrMem w} (ok : Fine d) :
     Covers p (unaryOp op d)
@@ -149,46 +152,15 @@ theorem covers_unary {op : UnaryOp} {d : RegOrMem w} (ok : Fine d) :
   refine .bind (.done rfl ?_)
   have carry : r.flags.cf = k.status.cf := by rw [show r.flags = _ from h.rel.flags]; rfl
   show s.Runs (Ndd.modifyWithFlags (.inPlace ((regMem p d).rmwDest .unlocked)) (fun a => op.apply a)
-    fun a x => FlagEffect.write (.exact fun f => op.flags a x f) .set) r x _
-  cases op with
-  | inc =>
-    have a : Allows W post (d.interp k p fun v k =>
-      MachineData.set { k with status := statusInc v k.status.cf } d (v + 1#w.bits) p
-        fun data => .done ⟨data, p.upper⟩) := a
-    refine h.update ok a (g := fun v => v + 1#w.bits) (T := fun v t => t = statusInc v k.status.cf)
-      (fun v => word_unary)
-      (fun v => ⟨_, rfl⟩) (fun v a t possible => by rw [possible]; exact a)
-      (fun v => writes_exact (set := fun f => UnaryOp.inc.flags (word v) (word (UnaryOp.inc.apply (n := w.bits) v)) f)
-        (t := statusInc v k.status.cf) ?_) ?_
-    · refine .trans ?_ (flags_statusInc (wide w) v carry)
-      cases w <;> rfl
-    · rintro m rfl v t rfl
-      exact left _ ⟨rfl, carry.symm⟩
-  | dec =>
-    have a : Allows W post (d.interp k p fun v k =>
-      MachineData.set { k with status := statusDec v k.status.cf } d (v - 1#w.bits) p
-        fun data => .done ⟨data, p.upper⟩) := a
-    refine h.update ok a (g := fun v => v - 1#w.bits) (T := fun v t => t = statusDec v k.status.cf)
-      (fun v => word_unary)
-      (fun v => ⟨_, rfl⟩) (fun v a t possible => by rw [possible]; exact a)
-      (fun v => writes_exact (set := fun f => UnaryOp.dec.flags (word v) (word (UnaryOp.dec.apply (n := w.bits) v)) f)
-        (t := statusDec v k.status.cf) ?_) ?_
-    · refine .trans ?_ (flags_statusDec (wide w) v carry)
-      cases w <;> rfl
-    · rintro m rfl v t rfl
-      exact left _ ⟨rfl, carry.symm⟩
-  | neg =>
-    have a : Allows W post (d.interp k p fun v k =>
-      MachineData.set { k with status := statusNeg v } d (-v) p fun data => .done ⟨data, p.upper⟩) := a
-    refine h.update ok a (g := fun v => -v) (T := fun v t => t = statusNeg v)
-      (fun v => word_unary)
-      (fun v => ⟨_, rfl⟩) (fun v a t possible => by rw [possible]; exact a)
-      (fun v => writes_exact (set := fun f => UnaryOp.neg.flags (word v) (word (UnaryOp.neg.apply (n := w.bits) v)) f)
-        (t := statusNeg v) ?_) ?_
-    · refine .trans ?_ (flags_neg (wide w) v _)
-      cases w <;> rfl
-    · rintro m rfl v t -
-      exact left _ rfl
+    fun a x => FlagEffect.write (.exact (op.flags a x)) .set) r x _
+  have a : Allows W post (d.interp k p fun v k =>
+    MachineData.set { k with status := unaryStatus op v k.status.cf } d (op.apply (n := w.bits) v) p
+      fun data => .done ⟨data, p.upper⟩) := by cases op <;> exact a
+  refine h.update ok a (g := fun v => op.apply (n := w.bits) v) (T := fun v t => t = unaryStatus op v k.status.cf)
+    (fun v => word_unary) (fun v => ⟨_, rfl⟩) (fun v a t possible => possible ▸ a)
+    (fun v => writes_exact (set := op.flags (word v) (word (op.apply (n := w.bits) v))) (flags_unary carry)) ?_
+  rintro m rfl v t rfl
+  exact left _ (by cases op <;> first | exact ⟨rfl, carry.symm⟩ | exact rfl)
 
 theorem covers_not {d : RegOrMem w} (ok : Fine d) :
     Covers p (.not d)

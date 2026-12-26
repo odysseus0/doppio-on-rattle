@@ -29,11 +29,6 @@ def bsrInstr (p : Std.Rco Int64) : {w : Width} → Kraken.X64.Reg w → RegOrMem
   | .W64, .low g _, o => some (.bitOps (.scan .high .b64 (gpr g) (regMem p o)))
   | _, _, _ => none
 
-theorem get_flagsOf {t : StatusFlags} {df : Bool} {f : Flags}
-    (same : ∀ g, (flagsOf t df).get g = f.get g) : t = statusOf f := by
-  exact congr (congr (congr (congr (congr (congrArg StatusFlags.mk (same .cf)) (same .pf)) (same .af))
-    (same .zf)) (same .sf)) (same .of)
-
 theorem scan_writes {n : Nat} {v : Bits n} {old : Flags} {u : ChipResult} :
     Writes s old (setScanFlags u v) fun t => t.zf = (v.toNat == 0) := by
   rintro r x Q rfl K
@@ -78,7 +73,7 @@ theorem log2_clz {n : Nat} {v : BitVec n} (nonzero : v ≠ 0) (small : n < 2 ^ n
     BitVec.ofNat n (Nat.log2 v.toNat) = BitVec.ofNat n (n - 1) - v.clz := by
   have some : v.toNat ≠ 0 := fun e => nonzero (BitVec.eq_of_toNat_eq (by simpa using e))
   have clz : v.clz.toNat = n - 1 - Nat.log2 v.toNat := by
-    rw [BitVec.toNat_clz, if_neg nonzero]; omega
+    rw [BitVec.toNat_clz, ite_eq_right nonzero]; omega
   have low : Nat.log2 v.toNat < n := (Nat.log2_lt some).2 v.isLt
   refine BitVec.eq_of_toNat_eq ?_
   rw [BitVec.toNat_sub, clz, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
@@ -310,7 +305,7 @@ theorem bsr_differs_on [Labels] (choice : (s.config.cfg.profile .zeroScanClearsU
     exact .bind (.choice choice .ret) .ret
   have ⟨_, _, k', pc, same, rel, _⟩ := Reaches.wp path w
   have now : r₁.gpr.get .rax = k'.regs.get64 .rax := rel.gpr .rax
-  rw [show k'.regs = k.regs from same, ← h.rel.gpr .rax, Table.get_set, if_pos (by rfl)] at now
+  rw [show k'.regs = k.regs from same, ← h.rel.gpr .rax, Table.get_set, ite_eq_left (by rfl)] at now
   rw [← h.rel.gpr .rax] at upper
   have now := congrArg BitVec.toNat now
   have := Nat.mod_lt (r.gpr.get .rax).toNat (show 0 < 2 ^ 32 by decide)

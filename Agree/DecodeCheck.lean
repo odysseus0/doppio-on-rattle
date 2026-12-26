@@ -29,7 +29,7 @@ multiply, the displacement is written as the same product on the other side. -/
 /-- The same displacement, as a product if it fits in one byte. -/
 def spelled (v : Bits 64) : Bits 64 :=
   let p := Bits.sext 64 (Bits.ofBytes 8 [v.setWidth 8]) * Bits.ofNat 64 1
-  match h : Nat.beq p.toNat v.toNat with
+  match Nat.beq p.toNat v.toNat with
   | true => p
   | false => v
 
@@ -76,7 +76,7 @@ def computedImm (k : ImmForm) (z : Size) (v : Nat) : Bits z.bits :=
   | .whole, z => Bits.zext z.bits (Bits.ofBytes 64 (lowBytes (z.bits / 8) v))
 
 def spelledImm (k : ImmForm) (z : Size) (v : Bits z.bits) : Bits z.bits :=
-  match h : Nat.beq (computedImm k z v.toNat).toNat v.toNat with
+  match Nat.beq (computedImm k z v.toNat).toNat v.toNat with
   | true => computedImm k z v.toNat
   | false => v
 

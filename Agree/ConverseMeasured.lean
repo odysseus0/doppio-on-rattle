@@ -134,7 +134,7 @@ theorem Leaves.divided {P : Kraken.MachineState MachineData → Prop} {post : Kr
     (h : ∃ m, Leaves e m ∧ P m) : ∃ m, Leaves (if c then .divide_error else e) m ∧ P m := by
   split
   · rename_i yes
-    rw [if_pos yes] at says
+    rw [ite_eq_left yes] at says
     exact says.elim
   · exact h
 
@@ -149,7 +149,7 @@ theorem shift_leaves_af {op : PlainShift} {g : Kraken.X64.Reg w} {c : ShiftCount
     | sar => exact ⟨_, _, rfl, Leaves.some fun of => ⟨_, rfl, rfl⟩⟩
     | _ => exact ⟨_, _, rfl, Leaves.some fun cf => Leaves.some fun of => ⟨_, rfl, rfl⟩⟩
   obtain ⟨first, rest, e, m, left, is⟩ := start
-  rw [e, if_neg (by simpa using some)]
+  rw [e, ite_eq_right (by simpa using some)]
   exact ⟨m, ⟨af, left⟩, is⟩
 
 theorem shift_af (settled : ∀ u ∈ [ChipResult.shl, .shr, .sar], Settled s u) (h : At s late W p r x k r x)

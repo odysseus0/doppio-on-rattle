@@ -1,7 +1,8 @@
 # The kernel between two system calls
 
 `Agree/ProcessKernel.lean` has the invariant `Linked`, the concrete `Around` (`surroundings`), the `goal`,
-and all that is assumed of the world (`Honest`). `ProcessKernelCalls.lean` has the rules for a call.
+and all that is assumed of the world (`Honest`). `ProcessKernelCalls.lean`, `ProcessReply.lean` and `ProcessSpace.lean` have
+the rules for a call.
 `ProcessKernelStart.lean` proves that the invariant holds of the process that Rattle's `Loaded` describes (`linked_start`).
 
 `Base` is what never changes: the pages, stack range, vDSO range and open descriptors at the start, and `frames`, a
@@ -26,7 +27,7 @@ number above every frame then in use. It also says that Doppio's start memory ha
 | `record` | the replies in the trace give Doppio's record of the input: one `openat` succeeded, and the bytes of `read` on its descriptor (`Recorded`) | `openat`, `read`, the goal |
 
 Instructions keep it (`Linked.mem`): only `zeros` speaks of memory, and unused frames have no address.
-What follows from it: `Linked.own` (a readable byte of `Own` is in a new page), `.image`, `.free`, `.anonymous`, `.code`.
+What follows from it: `Linked.own` (a readable byte of `Own` is in a new page), `.image`, `.free`, `.code`.
 
 ## The world
 
@@ -42,8 +43,9 @@ come (`offers`). Nothing is assumed of the bytes that `read` gives: `goal` speak
    if the request changes the state; `incur_wp` for a signal.
 3. `finish_wp`, then `Here.same` (pages and memory unchanged) or `Here.back`.
 
-All five calls are proved (`ProcessWrite`, `Madvise`, `Mmap`, `Openat`, `Read`). Of general use: `Here.reg` (registers at the entry),
-`Here.held` and `Here.memory` (Doppio's memory in the kernel's), `no_wrap`, `Linked.imageBytes`, `Table.since_live`,
+All five calls are proved (`ProcessWrite`, `Madvise`, `Mmap`, `Openat`, `Read`). Of general use: `Here.arguments`
+(registers at the entry), `Here.held` and `Here.memory` (Doppio's memory in the kernel's), `no_wrap`,
+`Linked.imageBytes`, `Table.since_live`, `Refilled` (new frames for a range of pages, for `mmap` and `madvise`),
 `get_steps` and `contains_iff` (changes to a range of pages), `find_spec`.
 
 Paths are in deps/rattle-x86/x86-user/lean/X86User/Linux.
@@ -73,7 +75,7 @@ the pages were not mapped (`Here.held`). End with `Here.back`.
 **`madvise`** (proved, `answers_madvise`). Syscalls.lean:70 → Mm/Madvise.lean:183. Advice 14: `setAdvice` (:157)
 changes only the history of the allocator and `stack.seam` (`Slight`). Advice 4: `madviseDontneed` (:85) gives each page a
 new zero frame, twice (`startDiscard`, :73; `zeroPages`, Mm/Freed.lean:17), and makes it `normal` again (`endDiscard`);
-`discard_eq` says so. *Kept:* `used`, `new`, `zeros` and `Apart`, as for `mmap`. An error may come after the change.
+`discard_eq` says so. *Kept:* `used`, `new`, `zeros` and `Apart`, by the same lemmas as for `mmap` (`Linked.refilled`). An error may come after the change.
 
 **`write`**(1 or 2, bytes of the image, size) (proved, `answers_write`). Row: Rows.lean:29. As `openat` without a table
 change; SIGPIPE or SIGXFSZ may end the process. End with `Here.same`.

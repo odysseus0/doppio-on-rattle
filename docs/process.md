@@ -25,18 +25,18 @@ why the proof uses Rattle's `Refines` and not its simpler `Program` rules, which
 
 | Part | Where |
 |---|---|
-| Doppio's two theorems imply the result, given the parts below (`doppio_carried`) | `ProcessDoppio` |
+| Doppio's two theorems imply the result, given the parts below (`doppio_carried`) | `ProcessRun`, `ProcessDoppio`; `DoppioStep` for one step of Doppio's process |
 | Each instruction of the binary: decoding and outcomes (`reads`) | `Reads` |
-| Along the run: control is at instruction starts, `bsr` sees no zero, `ret` goes below 2^47 (`binary_safe`) | `Along*`, `Bsrl/` |
+| Along the run: control is at instruction starts, `bsr` sees no zero, `ret` goes below 2^47 (`binary_safe`) | `Along*`, `Bsrl/`; [runs.md](runs.md) |
 | Along the run: `write` has a byte, `madvise` names mapped bytes (`binary_safe_facts`) | `Calls*` |
-| The invariant between calls (`Linked`, see [kernel.md](kernel.md)), and that it holds at the start | `ProcessKernel*` |
+| The invariant between calls (`Linked`, see [kernel.md](kernel.md)), and that it holds at the start | `ProcessKernel`, `ProcessKernelStart` |
+| The input as the trace shows it (`handed`, `Recorded`) | `ProcessRecord` |
+| Rules for any call: into it and back; a request and its reply; code that changes the address space | `ProcessKernelCalls`, `ProcessReply`, `ProcessSpace` |
 | The calls (`answers_write`, `_madvise`, `_mmap`, `_openat`, `_read`, `_exit`) | `ProcessWrite` and so on |
+| What the calls do to pages, descriptors and the buffer | `ProcessFrames`, `ProcessDiscard`, `ProcessPages`, `ProcessDescriptors`, `ProcessBuffer` |
 | The start: Doppio's `Entry` and the relation `Here`, from Rattle's `Loaded` (`start_entry`, `start_here`) | `ProcessEntry*` |
 
-"Along the run" needs more than Doppio's theorem `Safety` says. `Strong.TwoStepStatementOf`, from which Doppio derives
-`Safety`, holds for every layout of the code in memory. If some `ret` did not go back to a call, then with the code
-shifted by one byte the same run would get stuck, which that theorem excludes (`AlongTwin`). The two facts about calls come from
-Doppio's proof of its start code, run again for a stricter step (`CallsStart`).
+"Along the run" needs more than Doppio's theorem `Safety` says. [runs.md](runs.md) explains where it comes from.
 
 ## Differences between the two models of Linux
 

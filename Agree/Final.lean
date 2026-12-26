@@ -95,7 +95,7 @@ theorem doppio_on_linux {code ro : Kraken.X64.Program} (doppio : DoppioProved.{w
   have ⟨Λ, names⟩ := doppio.layer
   have entry := start_entry l ready.room
   have carried := doppio_carried (side := side CallFacts)
-    (A := surroundings.{w} (startBase l well ready.output) (arguments launch) waits Agree.code (fun _ _ _ => true)
+    (A := surroundings.{w} (startBase l) (arguments launch) waits Agree.code (fun _ _ _ => true)
       h.config scope W)
     (Along.binary_safe_facts Λ names doppio.forms doppio.sixtyFour doppio.twoStep entry)
     (sound_ends sound entry) (reads ready.cmov)

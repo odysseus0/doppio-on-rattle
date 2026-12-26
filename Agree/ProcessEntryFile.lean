@@ -55,29 +55,7 @@ theorem doppioFile_get (i : Nat) : doppioFile.get i = BitVec.ofNat 8 (binary.byt
   · rename_i past
     have : ¬ i < binary.size := fun h => past (ltb_iff.2 h)
     unfold Doppio.File.byte
-    rw [if_neg this]
-
-/-- The same file as a list of bytes. -/
-theorem doppioFile_ofList :
-    doppioFile = .ofList ((binary.bytes 0 binary.size).map (BitVec.ofNat 8)) := by
-  have general : ∀ f : Doppio.File, (⟨f.size, fun i => BitVec.ofNat 8 (f.byte i)⟩ : X86.User.File) =
-      .ofList ((f.bytes 0 f.size).map (BitVec.ofNat 8)) := by
-    intro f
-    have length : ((f.bytes 0 f.size).map (BitVec.ofNat 8)).length = f.size := by
-      simp only [Doppio.File.bytes, List.length_map, List.length_range]
-    unfold File.ofList
-    rw [length]
-    congr 1
-    funext i
-    rw [List.getD_eq_getElem?_getD]
-    by_cases h : i < f.size
-    · simp only [Doppio.File.bytes, List.getElem?_map, List.getElem?_range h, Option.map_some,
-        Option.getD_some, Nat.zero_add]
-    · rw [List.getElem?_eq_none (by omega)]
-      unfold Doppio.File.byte
-      rw [if_neg h]
-      rfl
-  exact general binary
+    rw [ite_eq_right this]
 
 /-- No segment is larger in memory than in the file, and none is empty. -/
 theorem segment_sizes {g : Doppio.Segment} (member : g ∈ binary.loaded) :
@@ -105,7 +83,7 @@ theorem loadedAs_byte {g : Doppio.Segment} (member : g ∈ binary.loaded) (i : N
     rw [this, Bool.false_and, Bool.or_false]
     exact beq_eq_false_iff_ne.2 filled
   unfold Elf.Segment.byte
-  simp only [no, Bool.false_eq_true, if_false]
+  simp only [no, Bool.false_eq_true, ite_false]
   rw [doppioFile_get]
   congr 2
   show g.offset + (g.addr + i) - g.addr = _

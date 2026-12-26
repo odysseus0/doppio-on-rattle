@@ -253,7 +253,7 @@ theorem one_facts (wide : 5 ≤ n) : (1#n).unsigned = 1 ∧ ((1#n).take 4).unsig
   have big : 2 ^ 5 ≤ 2 ^ n := Nat.pow_le_pow_right (by omega) wide
   have one : (1#n).toNat = 1 := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   refine ⟨by rw [BitVec.unsigned, one]; rfl, by rw [take_unsigned, one]; rfl, ?_⟩
-  rw [BitVec.signed, BitVec.toInt_eq_toNat_cond, one, if_pos (by omega)]
+  rw [BitVec.signed, BitVec.toInt_eq_toNat_cond, one, ite_eq_left (by omega)]
   rfl
 
 theorem flags_inc (wide : 5 ≤ n) (a : BitVec n) (f : X86.Flags) :

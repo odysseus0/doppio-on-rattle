@@ -183,8 +183,8 @@ theorem Movable.size {k : Nat} (hk : k < (X ++ rest).length) :
   | byteArray arr =>
     dsimp only [Option.map_some, fill]
     by_cases h : newSize S X rest k = arr.size
-    · rw [if_pos h]; exact h.symm
-    · rw [if_neg h]
+    · rw [ite_eq_left h]; exact h.symm
+    · rw [ite_eq_right h]
       show (Array.replicate _ (0 : UInt8)).size = _
       exact Array.size_replicate
   | word n e =>

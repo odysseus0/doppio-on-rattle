@@ -4,17 +4,18 @@ public import Agree.ProcessRun
 public import Agree.ProcessAgain
 public import Agree.Moves
 public import X86Demo.ProofInfra.Proofs.Insn
-public import Doppio.Headline.Safety
+public import Agree.DoppioStep
 
 /-!
 # Doppio's guarantee on Rattle's Linux
 
 This file joins the two headline theorems about Doppio's binary, `Safety` and `Soundness`, with
-`carried`. What is not proved yet is a hypothesis of `doppio_carried`:
+`carried`. `doppio_carried` has two hypotheses that other files prove:
 
 * `Reads`: at each address, Rattle's decoder reads the instruction that Doppio's decoder reads, and
   the two models agree on it. `Agree/Reads` proves this for Doppio's binary;
-* `Answers`: each answer of Rattle's Linux to a system call is one that Doppio's contract admits.
+* `Answers`: each answer of Rattle's Linux to a system call is one that Doppio's contract admits. There is a file for
+  each call (`Agree/ProcessWrite.lean` and so on).
 -/
 
 @[expose] public section
@@ -39,100 +40,7 @@ theorem allows_of_allP {Rd Wr : Nat → Prop} {Ex : Std.Rco Int64 → Prop}
   | require_write_access _ _ ih => exact ⟨fun x low high => h.1 _ low high, ih () h.2⟩
   | _ => exact h
 
-theorem allP_and {Rd Wr : Nat → Prop} {Ex : Std.Rco Int64 → Prop}
-    {P Q : Kraken.MachineState MachineData → Prop} {e : Effects} (h : V2.AllP Rd Wr Ex P e)
-    (h' : e.All Q) : V2.AllP Rd Wr Ex (fun m => P m ∧ Q m) e := by
-  induction e with
-  | done => exact ⟨h, h'⟩
-  | undefined _ ih => exact fun v => ih v (h v) (h' v)
-  | require_read_access _ _ ih | require_exec_access _ _ ih | require_write_access _ _ ih =>
-    exact ⟨h.1, ih () h.2 h'⟩
-  | _ => exact h
-
-/-- The name in memory is unique. -/
-theorem cstr_length {m : DataMem} {p : BitVec 64} {s t : List UInt8}
-    (h : ConLecheX86.Start.CStr m p s) (h' : ConLecheX86.Start.CStr m p t) : t.length ≤ s.length := by
-  refine Nat.le_of_not_lt fun more => h'.2.1 ?_
-  have a := h.1 s.length (by simp)
-  have b := h'.1 s.length (by simp; omega)
-  rw [a] at b
-  have e : (0 : UInt8) = t[s.length] := by simpa [List.getElem_append, more] using Option.some.inj b
-  exact e ▸ List.getElem_mem more
-
-theorem cstr_unique {m : DataMem} {p : BitVec 64} {s t : List UInt8}
-    (h : ConLecheX86.Start.CStr m p s) (h' : ConLecheX86.Start.CStr m p t) : s = t := by
-  have same : s.length = t.length := Nat.le_antisymm (cstr_length h' h) (cstr_length h h')
-  refine List.ext_getElem same fun i a b => ?_
-  have x := h.1 i (by simp; omega)
-  have y := h'.1 i (by simp; omega)
-  rw [x] at y
-  simpa [List.getElem_append, a, b] using Option.some.inj y
-
-theorem kernel_and {image : Nat → Prop} {c : OsCall} {t : MachineData}
-    {input : Option ConLecheX86.Start.Input}
-    {P Q : BitVec 64 → DataMem → Option ConLecheX86.Start.Input → Prop}
-    (h : kernel image c t input P) (h' : kernel image c t input Q) :
-    kernel image c t input fun a m i => P a m i ∧ Q a m i := by
-  cases c with
-  | openat =>
-    obtain ⟨e, d, x, s, name, fails, opens⟩ := h
-    obtain ⟨-, -, -, s', name', fails', opens'⟩ := h'
-    cases cstr_unique name name'
-    exact ⟨e, d, x, s, name, fun r n => ⟨fails r n, fails' r n⟩, fun r n => ⟨opens r n, opens' r n⟩⟩
-  | read =>
-    obtain ⟨f, e, d, x, m, k⟩ := h
-    obtain ⟨f', e', -, -, -, k'⟩ := h'
-    cases Option.some.inj (e.symm.trans e')
-    exact ⟨f, e, d, x, m, fun mem ch => ⟨fun r n => ⟨(k mem ch).1 r n, (k' mem ch).1 r n⟩,
-      fun bs small at_ => ⟨(k mem ch).2 bs small at_, (k' mem ch).2 bs small at_⟩⟩⟩
-  | mmap =>
-    obtain ⟨a, b, c, d, fails, maps⟩ := h
-    obtain ⟨-, -, -, -, fails', maps'⟩ := h'
-    exact ⟨a, b, c, d, fun r n => ⟨fails r n, fails' r n⟩, fun r n => ⟨maps r n, maps' r n⟩⟩
-  | madvise =>
-    rcases h with ⟨e, k⟩ | ⟨e, k⟩ <;> rcases h' with ⟨e', k'⟩ | ⟨e', k'⟩
-    · exact .inl ⟨e, fun r => ⟨k r, k' r⟩⟩
-    · rw [e] at e'; exact absurd e' (by decide)
-    · rw [e] at e'; exact absurd e' (by decide)
-    · exact .inr ⟨e, fun r m ch => ⟨k r m ch, k' r m ch⟩⟩
-  | write => exact fun r => ⟨h r, h' r⟩
-  | exit => exact h
-
-theorem sysNumber_inj : ∀ {c c' : OsCall}, sysNumber c = sysNumber c' → c = c' := by
-  intro c c' h
-  cases c <;> cases c' <;> first | rfl | exact absurd h (by decide)
-
 variable {f : Doppio.File} {args : List (List UInt8)} {p0 p : Proc}
-
-theorem stepSafe_and {P Q : Proc → Prop} (h : stepSafe f args p0 p P) (h' : Doppio.step f p Q) :
-    stepSafe f args p0 p fun q => P q ∧ Q q := by
-  unfold stepSafe at h ⊢
-  unfold Doppio.step at h'
-  cases e : f.fetch p.m.pc with
-  | none => simp only [e] at h
-  | some dn =>
-    obtain ⟨d, next⟩ := dn
-    cases d with
-    | syscall =>
-      simp only [e] at h h' ⊢
-      obtain ⟨touch, c, number, k⟩ := h
-      obtain ⟨c', number', k'⟩ := h'
-      cases sysNumber_inj (number.symm.trans number')
-      refine ⟨touch, c, number, ?_⟩
-      have both := kernel_and k k'
-      simpa only [forall_and] using both
-    | jcc cc distance => simp only [e] at h h' ⊢; exact ⟨h, h'⟩
-    | instr i => simp only [e] at h h' ⊢; exact allP_and h h'
-
-/-- A process at its exit takes no other step. -/
-theorem exits_stuck {status : Nat} {P : Proc → Prop} (h : Exits f p status) :
-    ¬ Doppio.step f p P := by
-  obtain ⟨⟨next, e⟩, number, -⟩ := h
-  unfold Doppio.step
-  simp only [e]
-  rintro ⟨c, number', k⟩
-  cases sysNumber_inj (c := c) (c' := .exit) (number'.symm.trans number)
-  exact k
 
 /-! ## Doppio's process as a model -/
 
@@ -182,13 +90,6 @@ theorem safe_and_sound {side : Side} {P : Proc → Nat → Prop}
     | done _ there => exact .done _ ⟨now.2.1, there⟩
     | step _ mid' now' later =>
       exact .step _ _ ⟨stepSafe_and now.1 now', now.2⟩ fun y m => ih y m.1 (later y m.2)
-
-/-- Where the side conditions always hold, `Safety` is enough. -/
-theorem checked_of_safe {side : Side} {Q : Proc → Prop} (meets : ∀ p, side.Meets f p)
-    (safe : Eventually (stepSafe f args p0) Q p) : Eventually (doppio f args p0 side).step Q p := by
-  induction safe with
-  | done p here => exact .done p here
-  | step p mid now _ ih => exact .step p mid ⟨now, meets p⟩ ih
 
 /-- The two models agree on a decoded instruction. -/
 def Means (side : Side) (p : Std.Rco Int64) : Decoded → Instr → Prop
@@ -249,10 +150,10 @@ theorem lands_jcc {W : BitVec 64 → Prop} {q : Std.Rco Int64} {cc : Kraken.X64.
     (by show (r.rip + _).toNat < _; rw [target]; exact low)
     (fun yes => ⟨q.upper + distance, by
       rw [holds] at yes
-      rwa [if_pos yes] at a, ⟨h.rel.gpr, h.rel.flags, h.rel.mem⟩, target⟩)
+      rwa [ite_eq_left yes] at a, ⟨h.rel.gpr, h.rel.flags, h.rel.mem⟩, target⟩)
     (fun no => ⟨q.upper, by
       rw [holds] at no
-      rwa [if_neg (by rw [no]; exact Bool.false_ne_true)] at a, h.rel, h.rip⟩)
+      rwa [ite_eq_right (by rw [no]; exact Bool.false_ne_true)] at a, h.rel, h.rip⟩)
   refine (run r h.ord rfl).mono ?_
   rintro _ _ y ⟨saved, b, rfl, pc, ok, rel, rip⟩
   exact ⟨saved, rfl, _, pc, ok, rel, rip⟩

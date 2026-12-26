@@ -5,6 +5,10 @@ public import Agree.Moves
 
 /-!
 # Multiplication and division
+
+Kraken's model multiplies and divides integers, Rattle's works on bits. The first part shows that the two results are the
+same numbers. Then `covers_mul`, `covers_imul` and `covers_div`: Kraken's model allows whatever Rattle's does. The flags
+that these instructions leave undefined take any value in Kraken's model, so nothing is to be shown of them.
 -/
 
 @[expose] public section
@@ -171,46 +175,24 @@ theorem covers_imul {d : Option (RegOrMem w)} {l : RegOrMem w} {o : Operand w} {
   intro s late W post k r x h _ a
   unfold imulInstr at t
   split at t <;> cases t
-  · rename_i g o _
+  case h_1 g o _ | h_2 g o _ =>
     replace a : Allows W post (o.interp k p fun v k =>
-        let u := k.regs.get (.low g .W32)
+        let u := k.regs.get (.low g (widthOf o))
         let c := (u * v).signed != u.signed * v.signed
         .undefined fun sf => .undefined fun zf => .undefined fun af => .undefined fun pf =>
-          .done ⟨{ k.setReg (.low g .W32) (u * v) with status := ⟨c, pf, af, zf, sf, c⟩ },
-            p.upper⟩) := by cases o <;> exact a
-    refine .bind (.done rfl (.bind (h.readReg (.low g .W32) (.bind (h.read ok' a fun v y h a => ?_)))))
-    refine .bind (runs_low (n := 32) (by decide) h.toHeld fun r' t h flags => ?_)
-    exact h.writeReg (.low g .W32) _ fun r' h => h.ends (product_status a rfl flags)
-  · rename_i g o _
-    replace a : Allows W post (o.interp k p fun v k =>
-        let u := k.regs.get (.low g .W64)
-        let c := (u * v).signed != u.signed * v.signed
-        .undefined fun sf => .undefined fun zf => .undefined fun af => .undefined fun pf =>
-          .done ⟨{ k.setReg (.low g .W64) (u * v) with status := ⟨c, pf, af, zf, sf, c⟩ },
-            p.upper⟩) := by cases o <;> exact a
-    refine .bind (.done rfl (.bind (h.readReg (.low g .W64) (.bind (h.read ok' a fun v y h a => ?_)))))
-    refine .bind (runs_low (n := 64) (by decide) h.toHeld fun r' t h flags => ?_)
-    exact h.writeReg (.low g .W64) _ fun r' h => h.ends (product_status a rfl flags)
-  · rename_i g o v _
+          .done ⟨{ k.setReg (.low g (widthOf o)) (u * v) with status := ⟨c, pf, af, zf, sf, c⟩ }, p.upper⟩) := a
+    refine .bind (.done rfl (.bind (h.readReg (.low g (widthOf o)) (.bind (h.read ok' a fun v y h a => ?_)))))
+    refine .bind (runs_low (by decide) h.toHeld fun r' t h flags => ?_)
+    exact h.writeReg (.low g (widthOf o)) _ fun r' h => h.ends (product_status a rfl flags)
+  case h_3 g o v _ | h_4 g o v _ =>
     replace a : Allows W post (o.interp k p fun u k =>
-        let v := constant p .W32 v
+        let v := constant p (widthOf o) v
         let c := (u * v).signed != u.signed * v.signed
         .undefined fun sf => .undefined fun zf => .undefined fun af => .undefined fun pf =>
-          .done ⟨{ k.setReg (.low g .W32) (u * v) with status := ⟨c, pf, af, zf, sf, c⟩ },
-            p.upper⟩) := a
+          .done ⟨{ k.setReg (.low g (widthOf o)) (u * v) with status := ⟨c, pf, af, zf, sf, c⟩ }, p.upper⟩) := a
     refine .bind (.done rfl (.bind (h.read ok a fun u y h a => .bind ?_)))
-    refine runs_low (n := 32) (by decide) h.toHeld fun r' t h flags => ?_
-    exact h.writeReg (.low g .W32) _ fun r' h => h.ends (product_status a rfl flags)
-  · rename_i g o v _
-    replace a : Allows W post (o.interp k p fun u k =>
-        let v := constant p .W64 v
-        let c := (u * v).signed != u.signed * v.signed
-        .undefined fun sf => .undefined fun zf => .undefined fun af => .undefined fun pf =>
-          .done ⟨{ k.setReg (.low g .W64) (u * v) with status := ⟨c, pf, af, zf, sf, c⟩ },
-            p.upper⟩) := a
-    refine .bind (.done rfl (.bind (h.read ok a fun u y h a => .bind ?_)))
-    refine runs_low (n := 64) (by decide) h.toHeld fun r' t h flags => ?_
-    exact h.writeReg (.low g .W64) _ fun r' h => h.ends (product_status a rfl flags)
+    refine runs_low (by decide) h.toHeld fun r' t h flags => ?_
+    exact h.writeReg (.low g (widthOf o)) _ fun r' h => h.ends (product_status a rfl flags)
 
 /-! ## Division -/
 

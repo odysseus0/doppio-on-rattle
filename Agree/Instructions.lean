@@ -3,11 +3,12 @@ module
 public import Agree.Rules
 
 /-!
-# The pilot: a few representative instructions
+# What it means that an instruction agrees, and the first instructions
 
-* `mov` with any operands, which covers loads and stores;
-* the arithmetic and logic instructions, some of which leave AF undefined;
-* shifts, which leave OF and sometimes CF undefined.
+`Covers` says that every outcome of an instruction in Rattle's model is one that Kraken's model leaves open. Each kind of
+instruction has a lemma `covers_…`, and `Agree/All.lean` puts them together. This file proves the ones that the others are
+modelled on: `mov` with any operands, so loads and stores (`covers_mov`), and addition, subtraction and logic, which update an
+operand and write flags (`At.update`, `covers_alu`). Logic leaves AF undefined.
 -/
 
 @[expose] public section
@@ -283,10 +284,13 @@ theorem word_flags {f : {n : Nat} → Bits n → Bits n → Bits n → Flags} {a
 theorem word_map {f : {n : Nat} → Bits n → Bits n → Bits n} {a b : w.type} :
     f (word a) (word b) = word (f (n := w.bits) a b) := by cases w <;> rfl
 
+/-- The flags after a logic instruction with the result `v`. -/
+def logicStatus (v : w.type) (af : Bool) : StatusFlags := .from_result v { cf := false, of := false, af }
+
 theorem logic_writes {u : ChipResult} {v : w.type} {old : Flags} {n : Nat} {operands : List (Bits n)} :
     Writes s old (FlagChange.leaving (fun f => { resultFlags (word v) f with cf := false, of := false })
       [.af] u operands).write
-      fun t => ∃ af, t = .from_result v { cf := false, of := false, af } := by
+      fun t => ∃ af, t = logicStatus v af := by
   refine writes_mono (writes_leaving rfl) fun t keep => ⟨t.af, ?_⟩
   have e : resultFlags (word v) old = resultFlags v old := by cases w <;> rfl
   rw [e] at keep
@@ -303,6 +307,31 @@ theorem logic_writes {u : ChipResult} {v : w.type} {old : Flags} {n : Nat} {oper
   exact congr (congr (congr (congr (congr (congrArg StatusFlags.mk (h .cf)) (h .pf)) (h .af)) (h .zf))
     (h .sf)) (h .of) |>.symm
 
+/-- `and`, `or` and `xor` differ only in the operation on the bits, `f`. AF is left undefined. -/
+theorem At.runs_logic {s : WpEnv} {late : Flags → Prop} {W : BitVec 64 → Prop}
+    {post : Kraken.MachineState MachineData → Prop} {k : MachineData} {r : Regs} {x : InstrState}
+    (h : At s late W p r x k r x) {d : RegOrMem w} {o : Operand w} {t : TwoOperands (size w)}
+    (e : twoOperands p d o = some t) (ok : Fine d) (ok' : FineSource o) (left : ∀ m, d = .mem m → ∀ f, f.df = r.flags.df → late f)
+    {f : {n : Nat} → Bits n → Bits n → Bits n}
+    (same : ∀ a b : w.type, f (word a) (word b) = word (f (n := w.bits) a b))
+    (a : Allows W post (d.interp k p fun v k => o.interp k p fun b k => .undefined fun af =>
+      MachineData.set { k with status := logicStatus (f (n := w.bits) v b) af } d (f (n := w.bits) v b) p
+        fun data => .done ⟨data, p.upper⟩)) :
+    s.Runs t.readRight r x fun b r₁ y => s.Runs
+      (Ndd.modifyWithFlags (.inPlace ((regMem p d).rmwDest .unlocked)) (fun a => f a b) fun _ x =>
+        (FlagChange.leaving (fun f => { resultFlags x f with cf := false, of := false }) [.af] .logic [x]).write)
+      r₁ y fun _ r' y => Ends s W post r x r' y := by
+  refine h.right e ok' (swap e (ret := fun v b k => .undefined fun af =>
+    MachineData.set { k with status := logicStatus (f (n := w.bits) v b) af } d (f (n := w.bits) v b) p
+      fun data => .done ⟨data, p.upper⟩) a) fun b y h a => ?_
+  refine h.update ok a (g := fun v => f (n := w.bits) v b)
+    (T := fun v t => ∃ af, t = logicStatus (f (n := w.bits) v b) af)
+    (fun v => same v b) (fun v => ⟨_, false, rfl⟩) ?_ (fun v => logic_writes) ?_
+  · rintro v a t ⟨af, rfl⟩
+    exact a af
+  · rintro m e v t -
+    exact left m e _ rfl
+
 /-- An instruction with a source and a destination that is updated. -/
 theorem covers_alu {op : AluOp} {d : RegOrMem w} {o : Operand w} {t : RmwOperands (size w)}
     (e : updates p d o = some t) (ok : Fine d) (ok' : FineSource o) :
@@ -311,6 +340,9 @@ theorem covers_alu {op : AluOp} {d : RegOrMem w} {o : Operand w} {t : RmwOperand
   obtain ⟨u, e, source, dest⟩ := updates_some e
   refine .bind (.done rfl (.bind ?_))
   rw [source, dest]
+  have behind : ∀ m, d = .mem m → ∀ f, f.df = r.flags.df → late f := by
+    rintro m rfl f same
+    exact left f (by cases op <;> exact same)
   cases op with
   | add =>
     refine h.right e ok' a fun b y h a => ?_
@@ -320,49 +352,17 @@ theorem covers_alu {op : AluOp} {d : RegOrMem w} {o : Operand w} {t : RmwOperand
     · refine writes_exact ((word_flags (f := (addFlags · · · _))).trans ?_)
       rw [BitVec.add_comm b v]
       exact (flags_add (wide w) b v _).trans (by rw [BitVec.add_comm b v])
-    · rintro m rfl v t -
-      exact left _ rfl
+    · exact fun m e v t _ => behind m e _ rfl
   | sub =>
     refine h.right e ok' a fun b y h a => ?_
     refine h.update ok a (g := fun v => v - b) (T := fun v t => t = .from_result (v - b) _)
       (fun v => word_map (f := (· - ·))) (fun v => ⟨_, rfl⟩)
       (fun v a t possible => possible ▸ a) (fun v => ?_) ?_
     · exact writes_exact ((word_flags (f := (subFlags · · · _))).trans (flags_sub (wide w) v b _))
-    · rintro m rfl v t -
-      exact left _ rfl
-  | and =>
-    refine h.right e ok' (swap e (ret := fun v b k => .undefined fun af =>
-      MachineData.set { k with status := .from_result (v &&& b) { cf := false, of := false, af } } d
-        (v &&& b) p fun data => .done ⟨data, p.upper⟩) a) fun b y h a => ?_
-    refine h.update ok a (g := fun v => v &&& b)
-      (T := fun v t => ∃ af, t = .from_result (v &&& b) { cf := false, of := false, af })
-      (fun v => word_map (f := (· &&& ·))) (fun v => ⟨_, false, rfl⟩) ?_ (fun v => logic_writes) ?_
-    · rintro v a t ⟨af, rfl⟩
-      exact a af
-    · rintro m rfl v t -
-      exact left _ rfl
-  | or =>
-    refine h.right e ok' (swap e (ret := fun v b k => .undefined fun af =>
-      MachineData.set { k with status := .from_result (v ||| b) { cf := false, of := false, af } } d
-        (v ||| b) p fun data => .done ⟨data, p.upper⟩) a) fun b y h a => ?_
-    refine h.update ok a (g := fun v => v ||| b)
-      (T := fun v t => ∃ af, t = .from_result (v ||| b) { cf := false, of := false, af })
-      (fun v => word_map (f := (· ||| ·))) (fun v => ⟨_, false, rfl⟩) ?_ (fun v => logic_writes) ?_
-    · rintro v a t ⟨af, rfl⟩
-      exact a af
-    · rintro m rfl v t -
-      exact left _ rfl
-  | xor =>
-    refine h.right e ok' (swap e (ret := fun v b k => .undefined fun af =>
-      MachineData.set { k with status := .from_result (v ^^^ b) { cf := false, of := false, af } } d
-        (v ^^^ b) p fun data => .done ⟨data, p.upper⟩) a) fun b y h a => ?_
-    refine h.update ok a (g := fun v => v ^^^ b)
-      (T := fun v t => ∃ af, t = .from_result (v ^^^ b) { cf := false, of := false, af })
-      (fun v => word_map (f := (· ^^^ ·))) (fun v => ⟨_, false, rfl⟩) ?_ (fun v => logic_writes) ?_
-    · rintro v a t ⟨af, rfl⟩
-      exact a af
-    · rintro m rfl v t -
-      exact left _ rfl
+    · exact fun m e v t _ => behind m e _ rfl
+  | and => exact h.runs_logic e ok ok' behind (f := (· &&& ·)) (fun _ _ => word_map (f := (· &&& ·))) a
+  | or => exact h.runs_logic e ok ok' behind (f := (· ||| ·)) (fun _ _ => word_map (f := (· ||| ·))) a
+  | xor => exact h.runs_logic e ok ok' behind (f := (· ^^^ ·)) (fun _ _ => word_map (f := (· ^^^ ·))) a
 
 end
 end Agree

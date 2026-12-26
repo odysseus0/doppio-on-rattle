@@ -1,6 +1,7 @@
 module
 
 public import Agree.ProcessMadvise
+public import Agree.ProcessPages
 
 /-!
 # `mmap`
@@ -17,312 +18,6 @@ open X86 X86.User X86.User.Linux X86.Insn
 open Kraken.X64 (MachineData StatusFlags)
 open Doppio (Writable sysNumber kernelTouch noLabels)
 open ConLecheX86.Start (Proc OsCall Input kernel pageUp Fresh)
-
-/-! ## New pages -/
-
-/-- `x` with other pages, more frames in use and other locks, and with the notes of `y` about rights,
-totals and mappings. -/
-def furnished (x : MmState) (pages : PageMap) (next : Nat) (locked : X86.Table Nat Bool) (y : MmState) :
-    MmState :=
-  { x with
-    pages := pages, nextFrame := next, locked := locked, forkAdvice := y.forkAdvice
-    rightsExact := y.rightsExact, mapped := y.mapped, resident := y.resident
-    runEnds := y.runEnds, allocHistory := y.allocHistory, stack.seam := y.stack.seam }
-
-/-- The request that `mmap` makes for `count` pages at any place. -/
-abbrev wish (cause : SyscallArgs) (p : PageRange) : AllocRequest :=
-  .map cause nowhere nowhere p (some anywhere)
-
-/-- What a grant does: the pages of `q` are mapped, and in doubt until the next step promises them. -/
-abbrev mapNew (q : PageRange) (x : MmState) : MmState :=
-  setPageState q [.normal] .inTransition (mapFresh q 3#64 x)
-
-theorem locks_none {locked : X86.Table Nat Bool} (none : ∀ i, locked.get i = false) :
-    ∀ {l : List Nat} {i}, (l.foldl (fun t page => t.set page false) locked).get i = false := by
-  intro l
-  induction l generalizing locked with
-  | nil => exact none _
-  | cons k l ih =>
-    refine ih fun i => ?_
-    rw [Table.get_set']
-    split
-    · rfl
-    · exact none i
-
-/-- **What `mmap` does to the space** when the place `q` is granted. -/
-theorem furnished_eq {x : MmState} {cause : SyscallArgs} {p q : PageRange} {t : Settlement}
-    (pages : t.pages = some q) (unlocked : x.locksNew = false ∧ ∀ i, x.locked.get i = false) :
-    ∃ pages locked y, setPageState q [.inTransition] .normal
-        (Runs.handOver (fun _ => wish cause p) mapNew t x) =
-          furnished x pages (x.nextFrame + q.count) locked y ∧
-      (∀ i, locked.get i = false) ∧
-      ∀ i, pages.get i = if q.contains i then
-          some ⟨x.nextFrame + i - q.first, true, true, false, .normal⟩ else x.pages.get i := by
-  have lift : liftStack (wish cause p).removed.contains (mapNew q x) = mapNew q x := by
-    refine if_pos (Bool.or_eq_true_iff.2 (.inl ?_))
-    rw [Bool.not_eq_true']
-    exact Bool.eq_false_iff.2 fun yes => Nat.not_lt_zero _ (contains_iff.1 yes).2
-  let y := setPageState q [.inTransition] .normal
-    (Runs.handOver (fun _ => wish cause p) mapNew t x)
-  have e : y = furnished x y.pages (x.nextFrame + q.count) (x.locksWith q fun _ => x.locksNew) y := by
-    simp only [y, Runs.handOver, pages, Option.map_some, Option.getD_some, lift]
-    rfl
-  refine ⟨_, _, _, e, fun i => ?_, fun i => ?_⟩
-  · unfold MmState.locksWith
-    simp only [unlocked.1]
-    exact locks_none unlocked.2
-  · simp only [y, Runs.handOver, pages, Option.map_some, Option.getD_some, lift]
-    refine (get_steps (f := fun _ => Option.map fun m : UserPage =>
-      { m with state := if [PageState.inTransition].contains m.state then .normal else m.state })).trans ?_
-    have second := get_steps (p := q) (i := i) (t := (mapFresh q 3#64 x).pages)
-      (f := fun _ => Option.map fun m : UserPage =>
-        { m with state := if [PageState.normal].contains m.state then .inTransition else m.state })
-    have first := get_steps (p := q) (i := i) (t := x.pages)
-      (f := fun page _ => some (mappingOf 3#64 (x.nextFrame + page - q.first) .normal))
-    show (if _ then ((mapNew q x).pages.get i).map _ else (mapNew q x).pages.get i) = _
-    rw [show (mapNew q x).pages.get i = _ from second, show (mapFresh q 3#64 x).pages.get i = _ from first]
-    cases q.contains i <;> rfl
-
-/-- **A place that is granted** was free, and is in user memory. -/
-theorem outcome_free {x : State} {cause : SyscallArgs} {p q : PageRange} {verdict : AllocVerdict}
-    (granted : (wish cause p).outcome x verdict = some q) :
-    q.count = p.count ∧ 0 < q.first ∧ q.stop < userPages ∧
-      ∀ i, q.contains i = true → x.pages.get i = none := by
-  cases verdict with
-  | refuse error => exact absurd granted nofun
-  | allow first =>
-    unfold AllocRequest.outcome at granted
-    have ⟨e, fine⟩ := Option.filter_eq_some_iff.1 granted
-    cases Option.some.inj e
-    simp only [Bool.and_eq_true] at fine
-    obtain ⟨⟨⟨room, fits⟩, -⟩, -⟩ := fine
-    have room := Bool.and_eq_true_iff.1 room
-    have low : 1 ≤ first := leb_iff.1 room.1
-    have high : first + p.count ≤ 1 + (userPages - 2) := leb_iff.1 room.2
-    refine ⟨rfl, low, ?_, fun i inside => ?_⟩
-    · show first + p.count < 2 ^ 35
-      have : 1 + (userPages - 2) = 2 ^ 35 - 1 := rfl
-      omega
-    · have fits := List.all_eq_true.1 (Bool.and_eq_true_iff.1 fits).2 i (mem_toList.2 inside)
-      rcases Bool.or_eq_true_iff.1 fits with old | free
-      · obtain ⟨r, member, inside⟩ := List.any_eq_true.1 old
-        have : r = nowhere := by
-          split at member <;> simp at member
-          exact member
-        subst this
-        exact absurd (contains_iff.1 inside).2 (Nat.not_lt_zero _)
-      · exact Option.isNone_iff_eq_none.1 free
-
-section
-variable {f : Doppio.File} {p0 : Proc} {B : Base f p0} {input : Option Input}
-  {v y : View interface State} {q : PageRange}
-
-/-- **A page that is not mapped was not mapped at the start.** So it is outside the stack and the vDSO,
-with the data pages of the vDSO, which have no rights. -/
-theorem Linked.outside (l : Linked B input v) {i : Nat} (free : v.kernel.pages.get i = none) :
-    B.pages.get i = none ∧ B.vdso.contains i = false ∧ B.stack.contains i = false := by
-  have none_ : B.pages.get i = none := by
-    cases h : B.pages.get i with
-    | none => rfl
-    | some m => exact absurd ((l.kept i m h).symm.trans free) nofun
-  refine ⟨none_, Bool.eq_false_iff.2 fun yes => ?_, Bool.eq_false_iff.2 fun yes => ?_⟩
-  · simpa [none_] using B.vdsoMapped i yes
-  · simpa [none_] using B.stackMapped i yes
-
-/-- **What `mmap` leaves**: the pages of `q` are new, and the rest of the space is as it was. -/
-structure Placed (B : Base f p0) (input : Option Input) (v : View interface State) (q : PageRange)
-    (y : View interface State) : Prop where
-  link : Linked B input y
-  quiet : Quiet y.kernel B.thread
-  mem : y.mem = v.mem
-  low : 0 < q.first
-  high : q.stop < userPages
-  /-- They were not mapped at all, not even without rights. -/
-  free : ∀ i, q.contains i = true → v.kernel.pages.get i = none
-  pages : ∀ i, y.kernel.pages.get i = if q.contains i then
-    some ⟨v.kernel.nextFrame + i - q.first, true, true, false, .normal⟩ else v.kernel.pages.get i
-
-/-- **The invariant again.** -/
-theorem Linked.furnished (l : Linked B input v) (quiet : Quiet v.kernel B.thread)
-    (low : 0 < q.first) (high : q.stop < userPages)
-    (free : ∀ i, q.contains i = true → v.kernel.pages.get i = none)
-    {pages : PageMap} {locked : X86.Table Nat Bool} {z : MmState}
-    (unlocked : ∀ i, locked.get i = false)
-    (got : ∀ i, pages.get i = if q.contains i then
-      some ⟨v.kernel.nextFrame + i - q.first, true, true, false, .normal⟩ else v.kernel.pages.get i) :
-    Placed B input v q { v with kernel := onMm (fun x =>
-      Agree.furnished x pages (v.kernel.nextFrame + q.count) locked z) v.kernel } := by
-  have cases_ (i m) (mapped : pages.get i = some m) : (q.contains i = true ∧
-      m = ⟨v.kernel.nextFrame + i - q.first, true, true, false, .normal⟩) ∨
-      (q.contains i = false ∧ v.kernel.pages.get i = some m) := by
-    rw [got] at mapped
-    cases inside : q.contains i with
-    | true => exact .inl ⟨rfl, (Option.some.inj (by simpa [inside] using mapped)).symm⟩
-    | false => exact .inr ⟨rfl, by simpa [inside] using mapped⟩
-  refine ⟨{ l with
-    unlocked := ⟨l.unlocked.1, unlocked, l.unlocked.2.2⟩
-    used := ?_, kept := ?_, new := ?_, grown := ?_, zeros := ?_ },
-    { quiet with }, rfl, low, high, free, got⟩
-  · intro i m mapped
-    show 0 < i ∧ i + 1 < userPages ∧ m.frame < v.kernel.nextFrame + q.count
-    rcases cases_ i m mapped with ⟨inside, rfl⟩ | ⟨_, mapped⟩
-    · have := contains_iff.1 inside
-      unfold PageRange.stop at high
-      refine ⟨by omega, by omega, ?_⟩
-      show v.kernel.nextFrame + i - q.first < _
-      omega
-    · have := l.used i m mapped
-      omega
-  · intro i m mapped
-    refine (got i).trans ?_
-    rw [if_neg fun inside => absurd ((free i inside).symm.trans (l.kept i m mapped)) nofun]
-    exact l.kept i m mapped
-  · intro i m mapped old
-    rcases cases_ i m mapped with ⟨inside, rfl⟩ | ⟨_, mapped⟩
-    · refine ⟨rfl, ?_⟩
-      have := l.grown
-      have := contains_iff.1 inside
-      show B.frames ≤ v.kernel.nextFrame + i - q.first
-      omega
-    · exact l.new i m mapped old
-  · have := l.grown
-    show B.frames ≤ v.kernel.nextFrame + q.count
-    omega
-  · intro a above
-    refine l.zeros a (Nat.le_trans (Nat.mul_le_mul_right _ ?_) above)
-    show v.kernel.nextFrame ≤ v.kernel.nextFrame + q.count
-    omega
-
-/-! ## What the program sees -/
-
-/-- Where an address now leads: in the new pages to a new frame, and elsewhere where it did. -/
-theorem Placed.lookup (s : Placed B input v q y) {kind : AccessKind} {la a : Nat}
-    (found : y.kernel.space.lookup kind la = some a) :
-    (q.contains (la / pageBytes) = true ∧
-        a = (v.kernel.nextFrame + la / pageBytes - q.first) * pageBytes + la % pageBytes) ∨
-      (q.contains (la / pageBytes) = false ∧ v.kernel.space.lookup kind la = some a) := by
-  have ⟨m, mapped, allowed, at_⟩ := held_of found
-  have mapped := (s.pages _).symm.trans mapped
-  cases inside : q.contains (la / pageBytes) with
-  | true =>
-    rw [if_pos inside] at mapped
-    cases mapped
-    exact .inl ⟨rfl, at_.symm⟩
-  | false =>
-    rw [if_neg (by simp [inside])] at mapped
-    exact .inr ⟨rfl, at_ ▸ lookup_held mapped allowed⟩
-
-theorem Placed.lookup_out (s : Placed B input v q y) {kind : AccessKind} {la a : Nat}
-    (out : q.contains (la / pageBytes) = false) (found : v.kernel.space.lookup kind la = some a) :
-    y.kernel.space.lookup kind la = some a := by
-  have ⟨m, mapped, allowed, at_⟩ := held_of found
-  rw [← at_]
-  exact lookup_held ((s.pages _).trans (by rw [if_neg (by simp [out])]; exact mapped)) allowed
-
-theorem Placed.lookup_in (s : Placed B input v q y) {kind : AccessKind} {la : Nat}
-    (inside : q.contains (la / pageBytes) = true) (data : kind = .read ∨ kind = .write) :
-    y.kernel.space.lookup kind la =
-      some ((v.kernel.nextFrame + la / pageBytes - q.first) * pageBytes + la % pageBytes) := by
-  have mapped := (s.pages _).trans (if_pos inside)
-  have allowed : (UserPage.mk (v.kernel.nextFrame + la / pageBytes - q.first) true true
-      false .normal).promised.allows kind = true := by rcases data with rfl | rfl <;> rfl
-  have found := lookup_held mapped allowed
-  exact found
-
-theorem Placed.apart (s : Placed B input v q y) (l : Linked B input v)
-    (apart : v.kernel.space.Apart) : y.kernel.space.Apart := by
-  intro kind kind' la la' a found found'
-  rcases s.lookup found with ⟨inside, e⟩ | ⟨out, found⟩ <;>
-    rcases s.lookup found' with ⟨inside', e'⟩ | ⟨out', found'⟩
-  · have := contains_iff.1 inside
-    have := contains_iff.1 inside'
-    unfold pageBytes at *
-    omega
-  · have := (l.reach found').1
-    have := contains_iff.1 inside
-    unfold pageBytes at *
-    omega
-  · have := (l.reach found).1
-    have := contains_iff.1 inside'
-    unfold pageBytes at *
-    omega
-  · exact apart _ _ _ _ _ found found'
-
-theorem Placed.address (s : Placed B input v q y) : BitVec.toNat q.address = q.first * 4096 := by
-  have := s.high
-  unfold PageRange.stop userPages at this
-  show (BitVec.ofNat 64 (q.first * 4096)).toNat = _
-  rw [BitVec.toNat_ofNat]
-  omega
-
-/-- The bytes of the new pages. -/
-theorem Placed.range (s : Placed B input v q y) (x : BitVec 64) :
-    q.contains (x.toNat / pageBytes) = true ↔ (x - q.address).toNat < q.count * 4096 := by
-  have := x.isLt
-  have := s.high
-  have := s.address
-  unfold PageRange.stop userPages at *
-  rw [contains_iff, BitVec.toNat_sub, s.address]
-  unfold pageBytes
-  omega
-
-/-- **The memory again**: zeros in the new pages, and the rest is as it was. -/
-theorem Placed.memory (s : Placed B input v q y) (l : Linked B input v) {W : BitVec 64 → Prop}
-    {d : DataMem} {e e' : WpEnv} (old : MemRel e W d v.mem) (space : e.space = v.kernel.space)
-    (rights_ : e.footprint = rights B.pages.space) (space' : e'.space = y.kernel.space)
-    (rights' : e'.footprint = rights B.pages.space) :
-    MemRel e' W (Mem.storeBytes d q.address (List.replicate (q.count * 4096) 0)) y.mem := by
-  have top := s.high
-  unfold PageRange.stop userPages at top
-  have length : (List.replicate (q.count * 4096) (0 : UInt8)).length = q.count * 4096 :=
-    List.length_replicate
-  have fits : (List.replicate (q.count * 4096) (0 : UInt8)).length ≤ 2 ^ 64 := by omega
-  have outside (x : BitVec 64) (h : q.contains (x.toNat / pageBytes) = false) :
-      (Mem.storeBytes d q.address (List.replicate (q.count * 4096) 0))[x]? = d[x]? :=
-    ConLecheX86.Start.getElem?_storeBytes_out fits
-      (length.symm ▸ fun yes => by simp [(s.range x).2 yes] at h)
-  have inside_ (x : BitVec 64) (h : q.contains (x.toNat / pageBytes) = true) :
-      (Mem.storeBytes d q.address (List.replicate (q.count * 4096) 0))[x]? = some 0 := by
-    have e : q.address + BitVec.ofNat 64 (x - q.address).toNat = x := by
-      rw [BitVec.ofNat_toNat, BitVec.setWidth_eq, BitVec.add_comm, BitVec.sub_add_cancel]
-    have got := ConLecheX86.Start.getElem?_storeBytes_in (m := d) (a := q.address) fits
-      (i := (x - q.address).toNat) (length.symm ▸ (s.range x).1 h)
-    rw [e] at got
-    exact got.trans (congrArg _ (List.getElem_replicate _))
-  have was (x : BitVec 64) (h : q.contains (x.toNat / pageBytes) = false)
-      (there : x ∈ Mem.storeBytes d q.address (List.replicate (q.count * 4096) 0)) : x ∈ d := by
-    rw [Std.ExtHashMap.mem_iff_isSome_getElem?] at there ⊢
-    rwa [outside x h] at there
-  refine ⟨fun x there => ?_, fun x b held => ?_, fun x there allowed => ?_⟩ <;>
-    cases inside : q.contains (x.toNat / pageBytes) with
-    | true => ?_
-    | false => ?_
-  · have := (contains_iff.1 inside).2
-    unfold pageBytes at this
-    omega
-  · exact old.low x (was x inside there)
-  · rw [space', rights']
-    refine ⟨_, s.lookup_in inside (.inl rfl), trivial, ?_⟩
-    cases (inside_ x inside).symm.trans held
-    rw [s.mem]
-    refine l.zeros _ ?_
-    have := (contains_iff.1 inside).1
-    unfold pageBytes at *
-    omega
-  · rw [space', rights']
-    have ⟨a, found, _, value⟩ := old.read x b (outside x inside ▸ held)
-    exact ⟨a, s.lookup_out inside (space ▸ found), trivial, s.mem ▸ value⟩
-  · rw [space', rights']
-    refine ⟨_, s.lookup_in inside (.inl rfl), s.lookup_in inside (.inr rfl), B.writable ?_⟩
-    have := l.grown
-    have := (contains_iff.1 inside).1
-    unfold pageBytes at *
-    omega
-  · rw [space', rights']
-    have ⟨a, found, found', writable⟩ := old.write x (was x inside there) allowed
-    exact ⟨a, s.lookup_out inside (space ▸ found), s.lookup_out inside (space ▸ found'),
-      rights_ ▸ writable⟩
-end
 
 /-! ## Following the code of `mmap`
 
@@ -438,13 +133,13 @@ theorem mapWithin_steps (l : Linked B input v) (quiet : Quiet v.kernel B.thread)
       mm := setPageState q [.inTransition] .normal
         (Runs.handOver (fun _ => wish cause (.of 0#64 size)) mapNew s (doubted v r).kernel.mm) } }
     rw [same]
-    have s := (Slight.doubted l quiet).link.furnished (Slight.doubted l quiet).quiet low high free
+    have s := (Slight.doubted l quiet).link.placed (Slight.doubted l quiet).quiet low high free
       (z := z) open_ got
     show Placed B input v q { v with kernel := onMm (fun x => { Agree.furnished x pages
       (v.kernel.nextFrame + q.count) locked z with
       remapping := r.filter (·.1 != (v.kernel.task i).tid) }) v.kernel }
     rw [off]
-    exact ⟨s.link, s.quiet, rfl, low, high, free, s.pages⟩
+    exact ⟨⟨s.link, s.quiet, rfl, Nat.le_refl _, s.pages⟩, low, high, free⟩
   refine ⟨?_, fun q pages => ?_, fun pages => ?_, fun error pages _ => ?_⟩
   · cases pages : s.pages with
     | none => exact (refused pages).1
@@ -547,27 +242,9 @@ variable {ω : Type} {f : Doppio.File} {p0 : Proc} {B : Base f p0} {args : List 
   {v y : View interface State} {q : PageRange}
 universe w
 
-theorem Placed.byte (s : Placed B input v q y) {k : Nat} (small : k < q.count * 4096) :
-    BitVec.toNat (q.address + BitVec.ofNat 64 k) = q.first * 4096 + k ∧
-      q.contains ((q.first * 4096 + k) / pageBytes) = true := by
-  have := s.high
-  unfold PageRange.stop userPages at this
-  refine ⟨?_, contains_iff.2 ?_⟩
-  · rw [BitVec.toNat_add, BitVec.toNat_ofNat, s.address]
-    omega
-  · unfold pageBytes
-    omega
-
 /-- The address `la` is on a page that was mapped at the start, with or without rights: the
 program's image, the stack, the vDSO and its data. -/
 def AtStart (B : Base f p0) (la : Nat) : Prop := (B.pages.get (la / pageBytes)).isSome = true
-
-/-- So new pages, as `Here.mmap` has them, are outside the vDSO and the stack. -/
-theorem Fresh.outside {d : DataMem} {a : BitVec 64} {n k : Nat} (new : Fresh (AtStart B) d a n)
-    (small : k < n) : B.vdso.contains ((a.toNat + k) / pageBytes) = false ∧
-      B.stack.contains ((a.toNat + k) / pageBytes) = false :=
-  ⟨Bool.eq_false_iff.2 fun yes => new.2.2.2 k small (B.vdsoMapped _ yes),
-    Bool.eq_false_iff.2 fun yes => new.2.2.2 k small (B.stackMapped _ yes)⟩
 
 /-- **The call `mmap`, with all that is known of the new pages.** `maps` may use that they were not
 mapped at the start (`AtStart`), nor just before the call, not even without rights. -/
@@ -590,12 +267,7 @@ theorem Here.mmap {p : Proc} {u : UserRegs} {next : Int64} {mid : Proc → Prop}
       (syscall .any scope B.thread w) [] v := by
   have l : Linked B p.input v := here.link
   have quiet : Quiet v.kernel B.thread := here.quiet
-  have rax : w.gpr.get .rax = p.m.data.regs.rax.toBitVec := here.reg entry .rax
-  have rdi : w.gpr.get .rdi = p.m.data.regs.rdi.toBitVec := here.reg entry .rdi
-  have rsi : w.gpr.get .rsi = p.m.data.regs.rsi.toBitVec := here.reg entry .rsi
-  have rdx : w.gpr.get .rdx = p.m.data.regs.rdx.toBitVec := here.reg entry .rdx
-  have r10 : w.gpr.get .r10 = p.m.data.regs.r10.toBitVec := here.reg entry .r10
-  have r9 : w.gpr.get .r9 = p.m.data.regs.r9.toBitVec := here.reg entry .r9
+  have ⟨rax, rdi, rsi, rdx, r10, r9⟩ := here.arguments entry
   refine call_wp (c := .mmap) nofun number rax l.passes ?_
   refine mmap_wp l quiet (fun _ => trivial) (rdi.trans asked.1) rsi (rdx.trans asked.2.1)
     (r10.trans asked.2.2.1) (r9.trans asked.2.2.2) ?_
@@ -625,7 +297,7 @@ theorem Here.mmap {p : Proc} {u : UserRegs} {next : Int64} {mid : Proc → Prop}
     simp [AtStart, (l.outside (free k small)).1] at there
   · exact fun k small => free k (size ▸ small)
   · rw [size]
-    exact s.memory l rel space footprint space' footprint'
+    exact s.memory l rel space footprint space' footprint' fun x _ => s.zeros _ x
 
 /-- **Rattle's Linux answers `mmap` as Doppio's contract admits.** -/
 theorem answers_mmap :
