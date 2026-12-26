@@ -32,7 +32,7 @@ why the proof uses Rattle's `Refines` and not its simpler `Program` rules, which
 | The invariant between calls (`Linked`, see [kernel.md](kernel.md)), and that it holds at the start | `ProcessKernel`, `ProcessKernelStart` |
 | The input as the trace shows it (`handed`, `Recorded`) | `ProcessRecord` |
 | Rules for any call: into it and back; a request and its reply; code that changes the address space | `ProcessKernelCalls`, `ProcessReply`, `ProcessSpace` |
-| The calls (`answers_write`, `_madvise`, `_mmap`, `_openat`, `_read`, `_exit`) | `ProcessWrite` and so on |
+| The calls (`answers_write`, `_madvise`, `_mmap`, `_openat`, `_read`; `_exit`) | `ProcessWrite` and so on; `ProcessDoppio` |
 | What the calls do to pages, descriptors and the buffer | `ProcessFrames`, `ProcessDiscard`, `ProcessPages`, `ProcessDescriptors`, `ProcessBuffer` |
 | The start: Doppio's `Entry` and the relation `Here`, from Rattle's `Loaded` (`start_entry`, `start_here`) | `ProcessEntry*` |
 

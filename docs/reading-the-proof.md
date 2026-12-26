@@ -1,11 +1,11 @@
 # How the proof works, in seven stops
 
-For a reader who knows some Lean and wants to learn from the proof. Each stop names one idea, the definition to read, and
-one proof that shows it at work. [walkthrough.md](walkthrough.md) explains what the final theorem says, not how it is proved.
+For a reader who knows some Lean and wants to learn from the proof. Read [what the theorem says](walkthrough.md) first:
+its square, the one exception and the final statement are taken as known here. Each stop names one idea, the definition to
+read, and one proof that shows it at work.
 
-The whole is a **simulation**: two machines go side by side, a relation between their states holds at each step, and so
-what is proved of one machine holds of the other. Here the first machine is Doppio's model (Kraken's processor and a contract
-for Linux), and the second is Rattle's model.
+The whole is a **forward simulation**. The first machine is Doppio's model (Kraken's processor and a contract for Linux), the
+second is Rattle's model. The square of the walkthrough is stops 1 and 2.
 
 ## 1. When two states agree
 
@@ -16,18 +16,17 @@ bytes that only Rattle has.
 
 ## 2. When one instruction agrees
 
-Read `Allows` in `Agree/Rel.lean` and `Covers` in `Agree/Instructions.lean`. Neither model gives one next state: flags may be
-undefined, and Rattle's processors differ. So an instruction is described by what holds after **every** outcome, which is
-Dijkstra's weakest precondition. `Covers` says that whatever Kraken's model guarantees after the instruction holds after
-Rattle's, too. In other words, Rattle's outcomes are among Kraken's. One kind is left out: a page fault on a mapped address, after
-which the instruction starts again. Stop 5 deals with it.
+Read `Allows` in `Agree/Rel.lean` and `Covers` in `Agree/Instructions.lean`. An instruction is described by what
+holds after **every** outcome, which is Dijkstra's weakest precondition. `Covers` says that whatever Kraken's model guarantees
+after the instruction holds after Rattle's, too. In other words, Rattle's outcomes are among Kraken's. One kind is left out: a
+page fault on a mapped address, after which the instruction starts again. Stop 5 deals with it.
 
 Proof to read: `covers_mov`, five lines. The rules for operands (`At.right`, `At.write`) do the work, and the same rules serve
 every instruction. Then `covers_unary` in `Agree/Arithmetic.lean`, where the flags have to be equal as well.
 
 ## 3. When the bytes mean the same
 
-Two decoders read the same file. Lean's kernel compares them on each different string of bytes once (`agrees` in
+Two decoders read the same file. Lean's kernel compares them on each different string of bytes once (`Agrees` in
 `Agree/DecodeCheck.lean`), and the strings go into a search tree. One walk over the code (`Walk` in `Agree/Sweep.lean`)
 then visits all 62,626 instructions and looks each up. The walk is a **proof by computation**: `sweep` is a function that
 returns a Boolean, `Walk.of_stretch` proves once what `true` means, and Lean's kernel runs it (`decide +kernel`). `reads` in

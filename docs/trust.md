@@ -18,13 +18,13 @@ contract are still in that statement. They are gone when Doppio's proof is put i
 | `read` gives the bytes of your file | no Lean statement | the same. The theorem speaks of the bytes in the replies to `read` |
 | The file is the file of the theorem | its SHA-256 is in the statement | `check.sh` compares all bytes |
 | What "accepted" and "has a model" mean | con-leche's definitions | the same |
-| A set theory with universes exists; Lean's kernel and three axioms; Lean is a 64-bit program | yes | the same. As for Doppio's proof, con-leche accepts this one too |
+| A set theory with universes exists; Lean's kernel and three axioms; Lean is a 64-bit program | yes | the same. con-leche accepted this proof too, before the cleanup of 2026-12-26 |
 
 The two theorems are not independent. In a launch that meets `Conditions`, the proof shows that every run of this
 binary in Rattle's model, unless a signal ends it, is a run of Doppio's model (Kraken, its decoder, the contract,
-`Entry`). So if Doppio's model misses something that a real machine does, Rattle's model misses it too. What is gained
-is that Rattle's tests on chips and Linux now speak for Doppio's model as well, next to what already did: Kraken is
-fuzzed against Intel's emulator, and Doppio tested every instruction form of its binary but `syscall` on a processor.
+`Entry`). So if Doppio's model misses something that a real machine does on such a run, Rattle's model misses it too. What
+is gained is that Rattle's tests on chips and Linux now speak for Doppio's model as well, next to what already did: Kraken
+is fuzzed against Intel's emulator, and Doppio tested every instruction form of its binary but `syscall` on a processor.
 
 ## What got bigger
 

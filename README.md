@@ -7,7 +7,7 @@ x86 model of [Rattle](https://github.com/anthropics/rattle): "do both models all
 instruction Doppio uses?"
 
 This project answers that in Lean for Doppio's released binary, and carries Doppio's guarantee over to Rattle's model of
-the processor and of Linux.
+the processor and of Linux. New here? Start with [the walkthrough](docs/walkthrough.md), 15 minutes.
 
 ## The result
 
@@ -38,8 +38,7 @@ It fetches both projects at pinned commits, has Lean's kernel check every proof,
 assumptions and axioms, and compares the bytes in the theorem with Doppio's binary. It took 5 minutes on a
 MacBook with an M4 Max, and takes about 15 on a Linux machine with 4 cores and 15 GB of memory. It needs `git`, `patch`,
 `python3` and [elan](https://github.com/leanprover/elan). Then read `Conditions`, `MayEnd` and `doppio_on_linux` in
-[Agree/Final.lean](Agree/Final.lean), about 60 lines. [docs/walkthrough.md](docs/walkthrough.md) goes from four instructions of
-Doppio to that statement in 15 minutes.
+[Agree/Final.lean](Agree/Final.lean), about 60 lines.
 
 ## What is assumed
 
@@ -58,16 +57,28 @@ Doppio to that statement in 15 minutes.
 `conditions_exist` proves that these conditions can all be met. [docs/trust.md](docs/trust.md) compares what
 Doppio trusted before with what this theorem trusts.
 
+| Version | |
+|---|---|
+| Doppio | commit `519cff12133ef034313107a7b46c8822be52f905`. Its binary is the one of `release-20261224`, SHA-256 `ad803a392c206e5ace44983dac0fac5e2b6b59371b280e47b41e69c58fa17bfa` |
+| Rattle | commit `3237c1496bb7566637d2bacf51c67d8c984d4e56` |
+| Kraken; con-leche | the commits that Doppio names: `f354d1e3462ad3c6d4c8a66fa336ea7d6ed831e0`; `e3f386afa3429c9cae6e8f1280710eb23a120683` |
+| Lean | 4.37.0 |
+
 ## What it does not say
 
 - That any run reaches status 0. That is shown by experiment: on Rattle's executable model, Doppio gives the same
-  status and output as on a real processor, for seven small files (`harness/run_on_model.sh`).
+  status and output as on a real processor, for seven files (`harness/run_on_model.sh`).
 - Anything about instructions or operand forms that Doppio does not use.
 
-## Where things are
+## What to read, in order
 
-To learn how the proof works, start with [docs/reading-the-proof.md](docs/reading-the-proof.md): seven stops, with the
-definition to read at each.
+1. [What the theorem says](docs/walkthrough.md), 15 minutes: from four instructions of Doppio to the final statement.
+2. [What is trusted, before and after](docs/trust.md), 5 minutes. This is enough to judge the result.
+3. [How the proof works](docs/reading-the-proof.md), seven stops in the Lean files, if you know some Lean and want to learn
+   from it or change it. It sends you to [runs.md](docs/runs.md) for the hardest argument, and to
+   [kernel.md](docs/kernel.md) for the system calls. [process.md](docs/process.md) is the map of those files.
+
+## Where things are
 
 | What | Where |
 |---|---|
@@ -87,8 +98,8 @@ definition to read at each.
 `Agree/CallsStart.lean` is Doppio's own proof about its start code with a few changes, which `harness/gen_calls.py`
 lists. `harness/rattle-lean-4.37.patch` is all that was changed in Rattle: the Lean version, one renamed variable, two
 split rewrites. `witness/` shows states at which the two models agree, and why the relation speaks of restarts.
-`CallsStart.lean` and several `Agree/Process*` files, which adapt lemmas of Rattle's demo, are under the Apache License
-2.0 ([LICENSE](LICENSE)), as their headers say.
+Some files adapt text of Doppio's proof or of Rattle, both under the Apache License 2.0 ([LICENSE](LICENSE)). Nearly all of
+them say so at the head; `Agree/AlongLive.lean`, which follows a passage of Doppio's `Bytes/PlaceRun.lean`, does not yet.
 
 ### Two more checkers
 
@@ -117,6 +128,12 @@ sets Doppio's `--work-gib`, and `JOBS` the number of runs at a time.
 | `1 + 1 = 2`; `0 + n = n` | 0; 0 | 0; 0 | 1.1 million each |
 | `1 + 1 = 3`; the file of `1 + 1 = 2`, cut off | 1; 1 | 1; 1 | 1.1 million; 0.4 million |
 | `Nat.gcd_comm` and all it uses (1.1 MB) | 0 | 0 | 31 million |
+
+## Who wrote it
+
+Claude, a language model, wrote the Lean proofs, the scripts and these pages, on December 24 to 26, 2026. George Zhang set the
+direction. No person has read all of the proofs. The result does not rest on that: Lean's kernel checks every line, and what a
+reader has to judge is the statement and what it assumes.
 
 ## Related work
 
