@@ -1,3 +1,4 @@
+-- The proof of `step_cases` follows a passage of Doppio's (Doppio/Bytes/PlaceRun.lean), Apache License 2.0, changed.
 module
 
 public import Doppio.Safe.Step

@@ -26,9 +26,10 @@ the processor and of Linux. New here? Start with [the walkthrough](docs/walkthro
    stays below 2^47, both allow the same outcomes for every instruction of the binary but `syscall`, which Kraken does
    not model (`agrees_binary` in `Agree/ConverseAll.lean`).
 4. **Doppio's guarantee holds in Rattle's model** (`doppio_on_linux` in `Agree/Final.lean`), given Doppio's own
-   theorems. Take the process that Rattle's `execve` makes from `checker/bin/doppio`. If it exits with status 0, the
-   bytes that `read` delivered from the file on its command line are declarations that con-leche accepts and that have a
-   model. No step leaves the model. Only SIGPIPE or SIGXFSZ can kill it, so it never crashes.
+   theorems and the conditions on the launch and the outside world [below](#what-is-assumed). Take the process that
+   Rattle's `execve` makes from `checker/bin/doppio`. If it exits with status 0, the bytes that `read` delivered from
+   the file on its command line are declarations that con-leche accepts and that have a model. Every state it reaches
+   is one that the model describes. Only SIGPIPE or SIGXFSZ can kill it, so it never crashes by a fault of its own.
 
 ## Check it
 
@@ -54,7 +55,8 @@ MacBook with an M4 Max, and takes about 15 on a Linux machine with 4 cores and 1
   no `kill`, Ctrl-C, debugger or out-of-memory kill. Nothing is assumed about the bytes that `read` gives.
 - **Rattle's model** matches real processors and Linux, which its authors test and do not prove.
 
-`conditions_exist` proves that these conditions can all be met. [docs/trust.md](docs/trust.md) compares what
+`conditions_exist` proves that the conditions on the launch and the outside world can be met together.
+[docs/trust.md](docs/trust.md) compares what
 Doppio trusted before with what this theorem trusts.
 
 | Version | |
@@ -67,7 +69,8 @@ Doppio trusted before with what this theorem trusts.
 ## What it does not say
 
 - That any run reaches status 0. That is shown by experiment: on Rattle's executable model, Doppio gives the same
-  status and output as on a real processor, for seven files (`harness/run_on_model.sh`).
+  status and output as on a real processor, for seven files (`harness/run_on_model.sh`). Six are in `harness/inputs`.
+  The export of `Nat.gcd_comm` is not in this folder.
 - Anything about instructions or operand forms that Doppio does not use.
 
 ## What to read, in order
@@ -98,8 +101,8 @@ Doppio trusted before with what this theorem trusts.
 `Agree/CallsStart.lean` is Doppio's own proof about its start code with a few changes, which `harness/gen_calls.py`
 lists. `harness/rattle-lean-4.37.patch` is all that was changed in Rattle: the Lean version, one renamed variable, two
 split rewrites. `witness/` shows states at which the two models agree, and why the relation speaks of restarts.
-Some files adapt text of Doppio's proof or of Rattle, both under the Apache License 2.0 ([LICENSE](LICENSE)). Nearly all of
-them say so at the head; `Agree/AlongLive.lean`, which follows a passage of Doppio's `Bytes/PlaceRun.lean`, does not yet.
+Some files adapt text of Doppio's proof or of Rattle, both under the Apache License 2.0 ([LICENSE](LICENSE)). They say
+so at the head.
 
 ### Two more checkers
 
