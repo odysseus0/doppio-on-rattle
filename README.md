@@ -140,6 +140,10 @@ reader has to judge is the statement and what it assumes.
 
 ## Related work
 
+- [x86-crosscheck](https://github.com/Vivek0712/x86-crosscheck) by Vivek Raja, published December 29, 2026, asks the same question of
+  the same binary, independently of this work. It proves 102 of the 171 instruction forms, those without a memory operand, and tests
+  the others on both models. It also ran 168,320 cases on an Intel and an AMD processor, which we did not. It finds the same
+  `bsrl` exception and the same agreement of the decoders. It works one instruction at a time and leaves out `syscall`.
 - [kraken-x86acl2-refinement](https://github.com/scaraven/kraken-x86acl2-refinement) proves Kraken's instructions for
   one verifier, and extensions of them, against ACL2's x86isa: sequential user code, without paging or system calls. It
   already names the `bsr` case.
@@ -147,5 +151,5 @@ reader has to judge is the statement and what it assumes.
   instructions in its scope against Intel's machine-readable manual.
 - The rules for Linux processes, and the proof that they are adequate, are Rattle's.
 
-What this adds: a model with chip-by-chip choices, page rights and restarts after faults, both directions, and a whole
+What this adds: proofs for the memory operands, `push`, `pop`, `call` and `ret` too, a model with chip-by-chip choices, page rights and restarts after faults, both directions, and a whole
 third-party binary, down to its system calls and its start.
