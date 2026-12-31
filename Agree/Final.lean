@@ -1,11 +1,11 @@
 module
 
-public import Agree.Calls
-public import Agree.ProcessEntry
-public import Agree.ProcessMmap
-public import Agree.ProcessOpenat
-public import Agree.ProcessRead
-public import Agree.ProcessWrite
+public import Agree.Calls.Facts
+public import Agree.Process.Entry
+public import Agree.Process.Mmap
+public import Agree.Process.Openat
+public import Agree.Process.Read
+public import Agree.Process.Write
 public import X86User.Correct
 public import X86User.Proofs.Load
 public import X86User.Proofs.ValidHost
@@ -15,12 +15,12 @@ public import X86User.Proofs.ValidHost
 
 `doppio_on_linux` puts everything together: Rattle's `execve` makes a process from the bytes of Doppio's binary
 (`doppioFile`) and a command line. Whatever this process does in Rattle's model, on any processor with CMOV, is
-modelled, and it exits with status 0 only if the bytes that `read` handed over are a file that Doppio's theorem accepts.
-No signal but SIGPIPE and SIGXFSZ ends it (`doppio_never_crashes`). `doppio_correct` says the same with Rattle's own
-`Correct`, where calls surely answer.
+modelled, and it exits with status 0 only if the bytes that `read` handed over are a file that Doppio's theorem
+accepts. No signal but SIGPIPE and SIGXFSZ ends it (`doppio_never_crashes`). `doppio_correct` says the same with
+Rattle's own `Correct`, where calls surely answer.
 
-What is assumed: Doppio's own theorems about its binary (`DoppioProved`), how the process is launched and what the world
-does (`Conditions`). `conditions_exist` shows that `Conditions` can be met.
+What is assumed: Doppio's own theorems about its binary (`DoppioProved`), how the process is launched and what the
+world does (`Conditions`). `conditions_exist` shows that `Conditions` can be met.
 -/
 
 @[expose] public section
@@ -35,11 +35,11 @@ variable {ω : Type} {h : Host} {launch : Launch} {W : World interface ω} {wait
 
 /-! ## What is assumed -/
 
-/-- **What Doppio proves of its binary.** `sound` is its main theorem. `twoStep` is the theorem about the checker's text
-from which Doppio derives both `Soundness` and `Safety`; `layer` says where the binary holds this text (`code`, `ro`).
-In Doppio they are `sound`, `version37_two_step_own` and `binaryLayer`. `forms` is no theorem of Doppio: it is our own
-check of the syntax of the checker's text, which the kernel of Lean can run (`checker_forms` in
-`Agree/Along/Binary.lean`). -/
+/-- **What Doppio proves of its binary.** `sound` is its main theorem. `twoStep` is the theorem about the checker's
+text from which Doppio derives both `Soundness` and `Safety`; `layer` says where the binary holds this text (`code`,
+`ro`). In Doppio they are `sound`, `version37_two_step_own` and `binaryLayer`. `forms` is no theorem of Doppio: it is
+our own check of the syntax of the checker's text, which the kernel of Lean can run (`checker_forms` in `Full.lean`).
+-/
 structure DoppioProved (code ro : Kraken.X64.Program) : Prop where
   sound : ∃ digest, Soundness.{w} binary digest
   twoStep : Strong.TwoStepStatementOf code ro
@@ -59,7 +59,8 @@ structure Conditions (h : Host) (launch : Launch) (W : World interface ω) (wait
   /-- The 8 bytes below the first stack pointer are mapped. This is so if the stack limit is at least 8 MiB and the
   command line and the environment have at most 15,000 strings together (`room_of_few`). -/
   room : 8 ≤ launch.stackBytes
-  /-- Three optional promises of Rattle about descriptors and users are not used. Without them the model allows more. -/
+  /-- Three optional promises of Rattle about descriptors and users are not used. Without them the model allows more.
+  -/
   loose : launch.lowestFds = false ∧ launch.fdLimit = none ∧ launch.keepsIds = false
   /-- The world does not act on the process, and answers its calls. Nothing is assumed of the bytes it gives. `waits`
   says whether the process may wait forever for an answer. -/
@@ -70,13 +71,13 @@ structure Conditions (h : Host) (launch : Launch) (W : World interface ω) (wait
 /-- **How the process may end.** It never becomes another program.
 
 * By an exit. If the status is 0, exactly one `openat` succeeded, of a file that the command line names, and Doppio's
-  `Soundness` holds of the bytes that the replies to `read` on its descriptor delivered, in order (`handed`, `Checked`):
-  con-leche accepts the declarations in them, and they have a model in every set theory.
+  `Soundness` holds of the bytes that the replies to `read` on its descriptor delivered, in order (`handed`,
+  `Checked`): con-leche accepts the declarations in them, and they have a model in every set theory.
 * By SIGPIPE or SIGXFSZ, if the last event is a reply that brought this signal: SIGXFSZ with `openat`, either with
   `write` (`Brings`).
 
-The name in the request and the one in the command line are compared after a cut at 4096 bytes (`PATH_MAX`), as Rattle's
-requests show no more of a name. -/
+The name in the request and the one in the command line are compared after a cut at 4096 bytes (`PATH_MAX`), as
+Rattle's requests show no more of a name. -/
 abbrev MayEnd (launch : Launch) (trace : List (Event interface)) (status : ExitStatus) : Prop :=
   (goal.{w} (arguments launch) True).post trace status
 
@@ -123,8 +124,8 @@ theorem doppio_accepts {code ro : Kraken.X64.Program} (doppio : DoppioProved.{w}
     ∃ i, handed t.trace = some (shown i) ∧ Checked.{w} (arguments launch) i :=
   (doppio_on_linux doppio ready start).2.1.2 t _ reached zero rfl
 
-/-- **It never crashes.** SIGPIPE and SIGXFSZ, which a reply of the world may bring, are the only signals that ever end
-the process. So it never ends by SIGSEGV, SIGILL, SIGBUS, SIGFPE or any other. -/
+/-- **It never crashes.** SIGPIPE and SIGXFSZ, which a reply of the world may bring, are the only signals that ever
+end the process. So it never ends by SIGSEGV, SIGILL, SIGBUS, SIGFPE or any other. -/
 theorem doppio_never_crashes {code ro : Kraken.X64.Program} (doppio : DoppioProved.{w} code ro)
     (ready : Conditions h launch W waits) {s t : Closed interface State ω}
     (start : Start h W doppioFile launch s)

@@ -1,0 +1,47 @@
+Doppio on Rattle's x86 model
+
+This repository is under the Apache License 2.0 (LICENSE). It contains text adapted from these projects.
+
+Rattle, Copyright 2026 Anthropic PBC, Apache License 2.0
+https://github.com/anthropics/rattle, commit 3237c1496bb7566637d2bacf51c67d8c984d4e56
+  Agree/Process/{Entry,Kernel,KernelStart,Linux,Openat,Read,Reply,Write}.lean: lemmas adapted from the proofs of Rattle's
+    demo, named at the top of each file
+  Agree/Decode/Instances.lean: a copy of the instances in X86/Proofs/Instances.lean
+  harness/rattle-lean-4.37.patch, harness/x86-run-long-reads.patch: changes to Rattle, with lines of its text
+  Rattle's own notice says: "This product includes software developed at Anthropic PBC."
+
+Doppio, Apache License 2.0
+https://github.com/leanprover/doppio, commit 519cff12133ef034313107a7b46c8822be52f905
+  Agree/Along/{Bytes,Live}.lean, Agree/Calls/{Run,Step}.lean: proofs that follow Doppio's, named at the top of each file
+  harness/gen_calls.py: writes Agree/Calls/Start.lean from Doppio's proof about its start code; that file is not in this
+    repository
+
+Lean 4, Copyright Lean FRO and contributors, Apache License 2.0
+https://github.com/leanprover/lean4
+  harness/inputs/*.ndjson: exports that contain the declarations of Lean's library which the examples use
+
+Kraken, MIT License
+https://github.com/AeneasVerif/kraken, commit f354d1e3462ad3c6d4c8a66fa336ea7d6ed831e0
+  docs/walkthrough.md quotes six lines of Kraken/X64/Semantics.lean. Its licence follows.
+
+MIT License
+
+Copyright (c) 2026 AeneasVerif
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

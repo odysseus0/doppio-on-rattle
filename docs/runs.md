@@ -1,7 +1,7 @@
-# What holds along every run, and how to show it
+# What holds along every run
 
 Doppio's theorem `Safety` says of each step only that it is a step of the decoded instruction. The two models agree under three
-conditions more (`Good` in `Agree/Along.lean`): an instruction of the binary begins at the program counter, a `ret` finds an
+conditions more (`Good` in `Agree/Along/Good.lean`): an instruction of the binary begins at the program counter, a `ret` finds an
 address directly after a call, and a 32-bit `bsr` does not find zero. No theorem of Doppio's states them. This page says where
 they come from.
 
@@ -33,30 +33,32 @@ up to the first longer one (`Laid.long`).
 That control is always where an instruction begins follows: a step goes on to the next instruction, to a label, or by a `ret`
 to an address after a call.
 
-| Read in this order | For |
+To read the proof, in this order, all in `Agree/Along`:
+
+| File | For |
 |---|---|
-| `Agree/AlongRuns` | `Family`, and the argument (`Family.runs`) |
-| `Agree/AlongPlace`, `AlongMoves` | an instruction does the same at two addresses |
-| `Agree/AlongLive` | `Live`: every run from here ends. Such a state is at an instruction or a routine |
-| `Agree/AlongLayout` | the program with chosen offsets moved up by one byte |
-| `Agree/AlongTwin`, `AlongFamily` | the layout of the binary (`Laid`), and a copy for each address (`Laid.family`) |
-| `Agree/AlongHome`, `AlongCopies` | Doppio's theorem holds in the binary's layout and in each copy; so `Laid.runs` |
-| `Agree/AlongBytes` | from Kraken's program back to the bytes of the file (`along`) |
-| `Agree/Along`, `AlongSide` | the three conditions for Doppio's binary (`binary_along`, `binary_safe`) |
+| `Runs` | `Family`, and the argument (`Family.runs`) |
+| `Place`, `Moves` | an instruction does the same at two addresses |
+| `Live` | `Live`: every run from here ends. Such a state is at an instruction or a routine |
+| `Layout` | the program with chosen offsets moved up by one byte |
+| `Twin`, `Family` | the layout of the binary (`Laid`), and a copy for each address (`Laid.family`) |
+| `Home`, `Copies` | Doppio's theorem holds in the binary's layout and in each copy; so `Laid.runs` |
+| `Bytes` | from Kraken's program back to the bytes of the file (`along`) |
+| `Good`, `Side` | the three conditions for Doppio's binary (`binary_along`, `binary_safe`) |
 
 ## `bsr`: a local invariant
 
 The binary has four `bsrl`. Each is the last of six instructions that begin with `andl` and `je`, and this `je` leaves if the
-source of the `bsrl` is zero (`Bsrl/Guard.lean`). So it is enough that control comes to a `bsrl` only through its guard. `Inv` in
-`Bsrl/Main.lean` says that control is at an address where it may arrive from outside, or inside a guard, with the register as
+source of the `bsrl` is zero (`Agree/Bsrl/Guard.lean`). So it is enough that control comes to a `bsrl` only through its guard. `Inv` in
+`Agree/Bsrl/Main.lean` says that control is at an address where it may arrive from outside, or inside a guard, with the register as
 the guard has left it. `inv_step` says that a step keeps this. It asks two things. No other instruction leads into a guard but
 at its first: Lean's kernel checks this for every instruction of the binary (`leads`), in the same walk as the rest
-(`Agree/Sweep.lean`). And no `ret` does: it goes to an address after a call, and none of these is inside a guard
+(`Agree/Sweep/Walk.lean`). And no `ret` does: it goes to an address after a call, and none of these is inside a guard
 (`CallEnds.arrive`).
 
 ## Two facts about the system calls
 
 Each `write` has at least one byte, and each `madvise` with advice 4 names mapped bytes (`CallFacts`). Doppio's proof about its
-start code knows both, but its theorem does not say so. So the step is made stricter (`Careful` in `Agree/CallsStep.lean`), and
-Doppio's own proof text is run again for that step: `harness/gen_calls.py` writes `Agree/CallsStart.lean`. `Agree/CallsRun.lean`
-carries the result to the bytes, and `Agree/Calls.lean` states it (`binary_safe_facts`).
+start code knows both, but its theorem does not say so. So the step is made stricter (`Careful` in `Agree/Calls/Step.lean`), and
+Doppio's own proof text is run again for that step: `harness/gen_calls.py` writes `Agree/Calls/Start.lean`. `Agree/Calls/Run.lean`
+carries the result to the bytes, and `Agree/Calls/Facts.lean` states it (`binary_safe_facts`).

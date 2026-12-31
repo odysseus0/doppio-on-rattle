@@ -1,5 +1,5 @@
-import Agree.DecodeTranslate
-import Agree.DecodeInstances
+import Agree.Decode.Translate
+import Agree.Decode.Instances
 /-! Decode every instruction of a binary's code sections with both decoders and compare.
 Untrusted: this runs in Lean's evaluator, and proves nothing. -/
 open X86 Agree.Decode

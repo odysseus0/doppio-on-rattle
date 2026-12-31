@@ -1,5 +1,5 @@
-name = "agree"
-defaultTargets = ["Agree", "Bsrl"]
+name = "doppio-on-rattle"
+defaultTargets = ["Agree"]
 
 [[require]]
 name = "Kraken"
@@ -31,6 +31,6 @@ leanOptions = { autoImplicit = false }
 moreLeanArgs = ["-Dlinter.unusedSectionVars=false"]
 
 [[lean_lib]]
-name = "Bsrl"
+name = "Full"
 leanOptions = { autoImplicit = false }
 moreLeanArgs = ["-Dlinter.unusedSectionVars=false"]

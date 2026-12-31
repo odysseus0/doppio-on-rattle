@@ -1,5 +1,5 @@
-"""Writes Agree/CallsStart.lean: Doppio's proof about its start code (deps/doppio/Doppio/Safe), for the stricter step
-of Agree/CallsStep.lean. A declaration is taken if it speaks of the step (`STEP`); the others stay Doppio's.
+"""Writes Agree/Calls/Start.lean: Doppio's proof about its start code (deps/doppio/Doppio/Safe), for the stricter step
+of Agree/Calls/Step.lean. A declaration is taken if it speaks of the step (`STEP`); the others stay Doppio's.
 Each change is a replacement of text that must occur exactly as often as said here.
 
 `STEP` names the step and what Doppio defines with it. `LENGTH` asks for a length above 0 because the length of a
@@ -16,11 +16,11 @@ STEP = re.compile(r"\b(sysStepS|Goes|Again|ArgsRead)\b")
 
 HEAD = """\
 -- Written by harness/gen_calls.py from Doppio/Safe/{Fail,Args,Setup,Calls,Whole}.lean of Doppio. Do not edit.
--- Copyright of the text: Doppio's authors, Apache License 2.0. Changed: the step is that of Agree/CallsStep.lean, and
+-- Copyright of the text: Doppio's authors, Apache License 2.0. Changed: the step is that of Agree/Calls/Step.lean, and
 -- each system call shows what this step asks besides.
 module
 
-public import Agree.CallsStep
+public import Agree.Calls.Step
 import all Doppio.Start.Text
 import Doppio.Safe.Tactic
 import Kraken.Tactics
@@ -81,4 +81,4 @@ def part(name):
 
 
 text = HEAD + "\n" + "\n".join(part(name) for name in CHANGES) + "\nend ConLecheX86.Start.Safe.Strict\n"
-(root / "Agree/CallsStart.lean").write_text(text)
+(root / "Agree/Calls/Start.lean").write_text(text)

@@ -1,13 +1,14 @@
-import Agree.Scan
+import Agree.Instr.Scan
 
 /-!
 # Why the relation speaks of restarts
 
-An update of memory may write its flags and then fault. The kernel then starts it again, with those flags. `Covers` asks that
-the flags that may be left behind (`LeftBehind`) are among those that the setting allows (`late`).
+An update of memory may write its flags and then fault. The kernel then starts it again, with those flags. `Covers`
+asks that the flags that may be left behind (`LeftBehind`) are among those that the setting allows (`late`).
 
 * `setting_of_restarts`: Rattle's own `Restarts` gives only that the flags are as before.
-* `left_behind_needs_more`, `restarts_all_flags`: that is not enough for an update of memory, which may leave any flags.
+* `left_behind_needs_more`, `restarts_all_flags`: that is not enough for an update of memory, which may leave any
+  flags.
 * `add_ignores_flags`: for `add` this does no harm, since Kraken's `add` does not depend on the flags before it.
 * `shl_zero_keeps_flags`: for a shift by zero it would, since the flags left behind would stay.
 -/

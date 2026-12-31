@@ -16,10 +16,10 @@ if [ ! -e deps/rattle-x86 ]; then
   ln -s rattle/x86-model deps/rattle-x86
 fi
 [ -d deps/doppio/.lake/packages/Kraken ] || (cd deps/doppio && lake update)
-lake build Agree.DecodeTranslate Agree.DecodeInstances
+lake build Agree.Decode.Translate Agree.Decode.Instances
 binary=deps/doppio/checker/bin/doppio
 lake env lean --run harness/Check.lean "$binary" .lake/instructions.tsv | tail -n 1
-python3 harness/gen_parts.py
+python3 harness/gen_decode.py
 python3 harness/gen_sweep.py
 python3 harness/gen_calls.py
 bash harness/gen_root.sh

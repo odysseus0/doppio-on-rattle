@@ -1,4 +1,4 @@
-import Agree.Scan
+import Agree.Instr.Scan
 
 /-!
 # States at which the two models agree
@@ -7,8 +7,8 @@ A theorem about all states that agree says nothing if there are none. Here are s
 
 * `at_of_ordinary`: every ordinary state of Rattle's model agrees with a state of Kraken's that has no memory.
 * `memRel1`: a byte in Kraken's memory agrees with a page of Rattle's.
-* `bsr_differs_of_ordinary`: so `bsr_differs` has a counterexample at every ordinary state of a processor that may clear
-  the upper half when `bsr` finds no one.
+* `bsr_differs_of_ordinary`: so `bsr_differs` has a counterexample at every ordinary state of a processor that may
+  clear the upper half when `bsr` finds no one.
 -/
 
 open X86 X86.User X86.Sem Agree

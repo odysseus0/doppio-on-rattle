@@ -1,5 +1,9 @@
 name: Check
-on: workflow_dispatch
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "LICENSE", "NOTICE"]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -10,7 +14,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install elan
         run: curl -sSf https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
-      - name: Lean's kernel
+      - name: Lean's kernel checks every proof
         run: bash check.sh
-      - name: Doppio and con-leche
+      - name: Doppio and con-leche check the main theorems
         run: bash harness/second_opinion.sh

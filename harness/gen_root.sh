@@ -1,6 +1,7 @@
 #!/bin/bash
+set -euo pipefail
 cd "$(dirname "$0")/.."
 {
-  for f in Agree/*.lean; do echo "import Agree.$(basename "$f" .lean)"; done
-  printf '\n/-! Every module of the project. Written by `harness/gen_root.sh`. -/\n'
+  find Agree -name '*.lean' | LC_ALL=C sort | sed 's/\.lean$//; s/\//./g; s/^/import /'
+  printf '\n/-! Every module of the library. Written by `harness/gen_root.sh`. -/\n'
 } > Agree.lean

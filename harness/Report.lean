@@ -1,5 +1,4 @@
 import Agree
-import Bsrl
 open Agree
 
 /-!

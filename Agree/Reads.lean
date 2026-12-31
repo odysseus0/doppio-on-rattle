@@ -1,8 +1,8 @@
 module
 
-public import Agree.All
-public import Agree.ProcessDoppio
-public import Agree.Swept
+public import Agree.Instr.All
+public import Agree.Process.Doppio
+public import Agree.Sweep.Swept
 
 /-!
 # `Reads` for Doppio's binary

@@ -1,4 +1,4 @@
-"""Writes Agree/SweepText0.lean and so on, and Agree/SweepBinary.lean: the sweep of the two code sections, stretch after
+"""Writes Agree/Sweep/Text0.lean and so on, and Agree/Sweep/Binary.lean: the sweep of the two code sections, stretch after
 stretch, from the list of instructions in .lake/instructions.tsv. Untrusted: a wrong cut makes the kernel's check fail."""
 
 HAND_TEXT_ADDRESS = 0x20000000
@@ -29,12 +29,12 @@ for number, part in enumerate(files):
     walks = "\n".join(
         f"theorem walk{j} : Walk text {o} {e} := .of_stretch table_agree binary_wf (by decide +kernel)"
         for j, (o, e) in enumerate(part))
-    with open(f"Agree/SweepText{number}.lean", "w") as out:
+    with open(f"Agree/Sweep/Text{number}.lean", "w") as out:
         out.write(f"""\
 module
 
-public import Agree.DecodeTable
-public import Agree.Sweep
+public import Agree.Decode.Table
+public import Agree.Sweep.Walk
 public import Doppio.Bytes.Binary.Data
 
 /-!
@@ -53,8 +53,8 @@ theorem walk : Walk text {part[0][0]} {part[-1][1]} :=
 end Agree.Decode.Text{number}
 """)
 
-imports = "\n".join(f"public import Agree.SweepText{number}" for number in range(len(files)))
-with open("Agree/SweepBinary.lean", "w") as out:
+imports = "\n".join(f"public import Agree.Sweep.Text{number}" for number in range(len(files)))
+with open("Agree/Sweep/Binary.lean", "w") as out:
     out.write(f"""\
 module
 

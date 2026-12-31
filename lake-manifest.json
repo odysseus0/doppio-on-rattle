@@ -49,6 +49,6 @@
    "dir": "deps/doppio/.lake/packages/Kraken",
    "copy": false,
    "configFile": "lakefile.toml"}],
- "name": "agree",
+ "name": "«doppio-on-rattle»",
  "lakeDir": ".lake",
  "fixedToolchain": false}

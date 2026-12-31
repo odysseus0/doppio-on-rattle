@@ -1,8 +1,8 @@
 .lake/
 deps/
-# Written by harness/setup.sh from Doppio's binary, and CallsStart from Doppio's own proof.
-Agree/DecodeStrings*.lean
-Agree/DecodeTable.lean
-Agree/SweepText*.lean
-Agree/SweepBinary.lean
-Agree/CallsStart.lean
+# Written by harness/setup.sh: from Doppio's binary, and Agree/Calls/Start.lean from Doppio's own proof.
+Agree/Decode/Strings*.lean
+Agree/Decode/Table.lean
+Agree/Sweep/Text*.lean
+Agree/Sweep/Binary.lean
+Agree/Calls/Start.lean
