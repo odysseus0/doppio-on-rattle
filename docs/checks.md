@@ -5,7 +5,8 @@
 | **`check.sh` from nothing:** Lean's kernel on every proof, the axioms, the bytes of the binary | passed in 11 minutes; the three standard axioms `propext`, `Classical.choice` and `Quot.sound` | Linux, 4 cores, 15 GB; December 31, 2026 |
 | **Doppio itself** on `doppio_on_linux`, `reads`, `agrees_binary` and six more, with all they rest on (348 MB) | accepted in 41 seconds | the same |
 | **con-leche** on the same export | accepted in 378 seconds | the same |
-| **`doppio_on_linux_proved`**, with Doppio's own proof in place (`lake build Full`) | built; the same three axioms. From nothing it took 50 minutes and 29 GB | MacBook Pro, M4 Max; December 26, 2026, before the Lean files were put in folders |
+| **All three again on GitHub's machine** ([run](https://github.com/odysseus0/doppio-on-rattle/actions/runs/52995586996)) | passed: `check.sh` in 19 minutes, Doppio in 28 seconds, con-leche in 644 seconds | GitHub Actions, `ubuntu-latest`; December 31, 2026 |
+| **`doppio_on_linux_proved`**, with Doppio's own proof in place (`lake build Full`) | built from nothing in 96 minutes, with 6 threads at low priority beside other work; the same three axioms. An earlier build on the otherwise free machine took 50 minutes and 29 GB | MacBook Pro, M4 Max; December 31, 2026 |
 | **con-leche on `doppio_on_linux_proved`** (an export of 8.9 GB) | accepted in 5 minutes with 34 GB of memory. Run on the proof before it was cleaned up, and not repeated since | MacBook Pro, M4 Max; December 25, 2026 |
 | **The binary without Lean:** `python3 harness/disassemble.py`, with `objdump` | the same 62,626 instructions and four `bsrl`, each behind its guard; no jump, call or return address inside a guard, and no indirect jump | Linux; December 31, 2026 |
 | **Doppio on Rattle's executable model** (below) | the same status and output as on a real processor, on seven files | Linux; December 25, 2026 |
