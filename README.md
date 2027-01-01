@@ -121,9 +121,9 @@ The Lean files are in folders by topic:
 Claude, a language model, wrote the proofs, the scripts and these pages. George Zhang set the direction. No person has read all of
 the proofs. The result does not rest on that: Lean's kernel checks every line.
 
-The theorems were proved on December 25, 2026 (UTC), cleaned up on December 26, and published on December 31. The commits come
-from a private repository and keep their original dates. Private notes were left out, so the hashes are new, and some commit
-messages were reworded.
+The theorems were proved on December 25, 2026 (UTC), cleaned up on December 26, and published on December 31. The commits up to
+then come from a private repository and keep their original dates. Private notes were left out, so the hashes are new, and some
+commit messages were reworded. Later changes are exported from that repository automatically, one commit each.
 
 ## Licence
 
