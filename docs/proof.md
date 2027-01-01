@@ -62,6 +62,21 @@ table in [linux.md](linux.md#the-invariant): it is the invariant that holds betw
 `Agree/Final.lean`, about 190 lines. `Conditions` lists what is assumed, `doppio_on_linux` applies `doppio_carried` to
 sections 3 to 6, and `conditions_exist` shows that the assumptions can be met.
 
+## Where the proofs are
+
+| Folder | What it proves |
+|---|---|
+| `Agree/Model` | When a state of Kraken and a state of Rattle agree; operands, memory and flags |
+| `Agree/Instr` | Kraken allows what Rattle allows, one family of instructions at a time; `All` puts them together |
+| `Agree/Decode`, `Agree/Sweep` | Both decoders agree on the bytes; one walk over all instructions of the binary |
+| `Agree/Converse` | The other direction |
+| `Agree/Along`, `Agree/Bsrl`, `Agree/Calls` | What holds along every run of Doppio: returns, the four `bsrl`, two facts about system calls |
+| `Agree/Process` | Rattle's Linux process follows Doppio's model: the start, the system calls, page faults |
+| `Agree/Reads.lean`, `Agree/Final.lean` | The two main theorems |
+| `Full` | The final theorem with Doppio's own proof in place |
+| `witness` | Examples: states that agree, and why the relation speaks of restarted instructions |
+| `harness` | The scripts behind `check.sh`. They also write the Lean files that come from the binary |
+
 ## To change something
 
 * **Another instruction:** `translate` in `Agree/Decode/Translate.lean`, a `covers_…` lemma next to those of its kind in `Agree/Instr`,

@@ -41,6 +41,15 @@ This runs the binary on the processor and on Rattle's `x86-run`, and compares st
 `harness/x86-run-long-reads.patch` lists the first 16 MiB only and allows larger mappings. No proof covers that patch. `X86_RUN` names a
 runner that is already built, `WORK_GIB` sets Doppio's `--work-gib`, and `JOBS` the number of runs at a time.
 
+## Versions
+
+| | |
+|---|---|
+| Doppio | commit `519cff12133ef034313107a7b46c8822be52f905`, with the binary of `release-20261224`, SHA-256 `ad803a392c206e5ace44983dac0fac5e2b6b59371b280e47b41e69c58fa17bfa` |
+| Rattle | commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`, moved to Lean 4.37 by `harness/rattle-lean-4.37.patch` (one renamed variable, two split rewrites) |
+| Kraken, con-leche | the commits that Doppio names: `f354d1e3462ad3c6d4c8a66fa336ea7d6ed831e0`, `e3f386afa3429c9cae6e8f1280710eb23a120683` |
+| Lean | 4.37.0 |
+
 ## What was not checked
 
 - No person has read all of the Lean proofs.
