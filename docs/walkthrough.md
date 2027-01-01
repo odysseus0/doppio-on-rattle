@@ -193,7 +193,8 @@ right after `execve` loaded `doppioFile`, which is the released binary byte for 
 - **`Partial … MayEnd`:** if it ends, it ends in one of two ways.
   - By an exit. If the status is 0, exactly one file was opened, the one on the command line, and it was read to its end. The bytes
     that `read` delivered are declarations that con-leche accepts and that have a model.
-  - By SIGPIPE or SIGXFSZ, when the output pipe closes or a file size limit is hit. So it never crashes by a fault of its own.
+  - By SIGPIPE or SIGXFSZ, when the output pipe closes or a file size limit is hit. So it never ends by a crash such as SIGSEGV or
+    SIGILL.
 - **`Total`:** if the system calls are sure to answer, it does end.
 
 "Have a model" is why anyone cares: a file with a model cannot prove `False`.
@@ -211,6 +212,10 @@ right after `execve` loaded `doppioFile`, which is the released binary byte for 
 
 `conditions_exist` proves that all six can hold at once, so the theorem is not empty.
 
+The statement also names Rattle's default allocator, `.any`. It may refuse a request for memory, but memory that was granted can always
+be used. Rattle has a stricter allocator that ends a process with SIGKILL when too much memory is touched. The theorem does not cover it,
+so "memory does not run out" is an assumption too.
+
 `honest` says nothing about the bytes that `read` returns. If the disk returns wrong bytes, the theorem still holds, and speaks of
 those bytes. (One fine point is Doppio's own: an axiom named `sorryAx` is not counted among the declarations, and any use of it is
 refused.)
@@ -218,7 +223,7 @@ refused.)
 ## 8. What one still has to trust
 
 1. **Rattle's model is like real processors and Linux.** Its authors test that. It cannot be proved.
-2. **The six conditions** above.
+2. **The six conditions** above, and that memory does not run out.
 3. **The words of the conclusion:** con-leche's definitions of "accepts" and "has a model", and that a set theory with universes
    exists.
 4. **Lean's kernel**, its three standard axioms, and that Lean runs as a 64-bit program.

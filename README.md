@@ -26,7 +26,7 @@ New to this? [What the theorem says](docs/walkthrough.md) explains it from four 
 | Does Kraken allow every outcome that Rattle allows? | Yes, on all 62,626 instructions, and both decoders read the bytes the same way. `syscall`, which Kraken does not model, is compared with Doppio's own description of Linux | `reads`, `binary_safe_facts` |
 | Is there an exception? | One, which Doppio never meets: 32-bit `bsr` with a zero source, on some Intel processors | `bsr_differs_closed`, `binary_safe_facts` |
 | Does Rattle allow every outcome that Kraken allows? | Not always. Kraken is looser where an instruction leaves flags undefined, and on a `ret` to an address of 2^47 or above | `agrees_binary`, and the table in [`Converse/All.lean`](Agree/Converse/All.lean) |
-| What follows for Doppio? | Start the binary with Rattle's `execve`. If the process exits with status 0, the bytes it read are declarations that con-leche accepts and that have a model. It never crashes by a fault of its own | `doppio_on_linux` |
+| What follows for Doppio? | Start the binary with Rattle's `execve`, in [an ordinary launch](#what-it-rests-on). If the process exits with status 0, the bytes it read from the file are declarations that con-leche accepts and that have a model. It never ends by a crash such as SIGSEGV or SIGILL | `doppio_on_linux` |
 
 The first row is the direction that Doppio's guarantee needs. Doppio's proof covers every outcome that Kraken allows, so it covers
 every outcome that Rattle allows, too.
@@ -55,8 +55,8 @@ What a reader has to judge is the statement: `Conditions`, `MayEnd` and `doppio_
   Doppio's description of Linux is left in the statement. This takes about 50 minutes and 29 GB of memory.
 - **Rattle's model**, which has to match real processors and Linux. Its authors test this; it cannot be proved.
 - **An ordinary launch that nothing interferes with** (`Conditions`). Standard output and error are open, a seccomp filter lets
-  Doppio's six system calls pass, the 8 bytes below the first stack pointer are mapped, and there is no `kill`, Ctrl-C, debugger or
-  out-of-memory kill. Nothing is assumed about the bytes that `read` returns. The walkthrough explains
+  Doppio's six system calls pass, the 8 bytes below the first stack pointer are mapped, memory does not run out, and there is no
+  `kill`, Ctrl-C or debugger. Nothing is assumed about the bytes that `read` returns. The walkthrough explains
   [each condition](docs/walkthrough.md#7-the-final-theorem), and `conditions_exist` proves that they can be met together.
 
 **It does not leave you with less to trust.** Rattle's definitions are more than ten times as long as what they replace. The gain is

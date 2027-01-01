@@ -36,6 +36,8 @@ already did: Kraken is fuzzed against Intel's emulator, and Doppio's authors tes
   testing. Rattle's authors describe their tests but do not publish them, and the chips were server processors only.
 - **More conditions on the launch.** Doppio's theorem holds for any start that fits `Entry`. This one asks for open descriptors 1 and
   2, a seccomp filter that passes the six calls, and room below the stack pointer.
+- **Memory that does not run out.** The theorem takes Rattle's default allocator, for which touching granted memory never fails. Doppio
+  assumes the same in the words of its contract.
 - **Two more ways to end.** SIGPIPE and SIGXFSZ are possible ends here. Doppio's theorem says that every run comes to its exit,
   because its contract leaves out calls that end the process.
 - **A patched Rattle.** The model was moved from Lean 4.33 to 4.37: one renamed variable in `setns`, which Doppio does not call, and
